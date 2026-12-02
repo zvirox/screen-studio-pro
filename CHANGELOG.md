@@ -16,6 +16,7 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 - **Count-only (`--no-default-features`) build:** cfg-gated the encode-only anti-feedback collision test and marked the 12.1 capture-drop counter as intentionally unused without encode; CI now runs no-default clippy and tests alongside the default gates.
 - **Release lockfile guard:** `release.yml` now gates the reusable packaging workflow on a `validate-lock` job (`cargo metadata --locked`), and `ci.yml` runs the same check on main, so a version bump with a stale root `Cargo.lock` fails before a tag can produce broken packages (the `v0.1.0-beta.5` failure mode).
+- **Companion bridge boot panic:** the Tokio `TcpListener::from_std` conversion now runs inside the spawned task rather than Tauri's synchronous `setup`, found by a real app launch (`there is no reactor running`). The loopback bridge no longer panics at boot; the listener still fails non-fatally.
 
 ## [0.1.0-beta.5] - 2026-11-27
 

@@ -152,14 +152,8 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), CoreError> {
         )
         .with_details(json!({ "cause": err.to_string() }))
     })?;
-    let listener = tokio::net::TcpListener::from_std(listener).map_err(|err| {
-        CoreError::ipc(
-            "ipc.task_failed",
-            true,
-            "Companion server listener could not enter the Tokio runtime.",
-        )
-        .with_details(json!({ "cause": err.to_string() }))
-    })?;
+    // `from_std` needs a Tokio reactor; `setup` runs synchronously before
+    // the runtime context is installed. Convert inside the spawned task.
 
     let clients = Arc::new(ClientRegistry::default());
     let mut listeners = Vec::new();
@@ -171,7 +165,14 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), CoreError> {
     }
 
     let invoker = ws::AppInvoker::new(app.clone());
-    let task = tauri::async_runtime::spawn(ws::serve(listener, invoker, clients.clone()));
+    let task = tauri::async_runtime::spawn(async move {
+        match tokio::net::TcpListener::from_std(listener) {
+            Ok(listener) => ws::serve(listener, invoker, clients).await,
+            Err(err) => {
+                tracing::warn!(%err, "companion listener could not enter the Tokio runtime")
+            }
+        }
+    });
     app.manage(RemoteHandle {
         task: Mutex::new(Some(task)),
         listeners: Mutex::new(listeners),
