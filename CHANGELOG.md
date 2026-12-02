@@ -4,9 +4,23 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+### Added
+
+- **Phase 14.2 — opt-in loopback companion bridge:** `remote/{mod,ws}.rs` serves RFC 6455 JSON frames on `127.0.0.1` (`tokio-tungstenite`), with `tools/list`, `tools/call`, fail-fast ordered `batch` and subscription-based forwarding of existing §3 events. Both external surfaces call one shared `AppState` tool dispatcher. Settings gain `remote.enabled` (default off) and `remote.port` (default 8765); no UI toggle while the Linear UI is locked. IPC contract → **1.10.0** (additive). Trust boundary: UDS keeps its same-uid check; TCP has no `SO_PEERCRED`, so the WS surface is loopback-only with no uid guarantee. LAN/WAN access remains out of scope.
+
+### Changed
+
+- **Contract drift sync (2026-12-02, no feature code or UI changes):** `API.md` advances to **1.9.0** (MINOR, additive) to document the surface that shipped in beta.5 — `cmd://autoconfig_recommend` (§2.5), `cmd://replay_save` (§2.3), and the post-1.8.0 settings fields (`capture.audioTracks`/`replayEnabled`/`dualOutput`, `audio.noiseSuppression`/`ducking`, top-level `modules`). Version mirrors in `src-tauri/src/ipc/commands.rs`, `src/types/ipc.ts`, AboutPane/boot/IPC tests and TESTING.md updated in lockstep. `PLAN.md`'s register, phase checkboxes and milestone references were refreshed to match the code; `PRD.md`'s status/version metadata now names `0.1.0-beta.5` and DESIGN v6.1. No command, event, payload, default or error-code shape changed.
+
+### Fixed
+
+- **Count-only (`--no-default-features`) build:** cfg-gated the encode-only anti-feedback collision test and marked the 12.1 capture-drop counter as intentionally unused without encode; CI now runs no-default clippy and tests alongside the default gates.
+- **Release lockfile guard:** `release.yml` now gates the reusable packaging workflow on a `validate-lock` job (`cargo metadata --locked`), and `ci.yml` runs the same check on main, so a version bump with a stale root `Cargo.lock` fails before a tag can produce broken packages (the `v0.1.0-beta.5` failure mode).
+
 ## [0.1.0-beta.5] - 2026-11-27
 
 ### Added
+
 - **Zero-copy DMA-BUF ingestion (10.1):** `capture/dmabuf.rs` imports PipeWire DMA-BUFs as EGLImages with a `memmap2` CPU-map fallback (opt-in `SSP_DMA_BUF`); default MemFd path unchanged.
 - **HEVC / AV1 hardware codecs (10.2):** `encode::Codec` + `select_encoder_codec` map backend×codec to `h264|hevc|av1_vaapi` / `_nvenc`; `EncodedPacket.latency` (CTS/FER/FERC/PIR) + `encodeLatencyUs` stat.
 - **Multitrack audio (11.1):** `AudioChannelMap` + per-track AAC emission (ffprobe: video + 2 discrete AAC); `AudioPane` track-assignment UI.
@@ -20,22 +34,26 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 - **Dynamic module ABI (14.1):** `ssp-module.h` C-ABI + `libloading` `ModuleHandle` + `[modules]` registry.
 
 ### Changed / fixed
+
 - `check:linear` hardened (no-green, no-foreign-primary, no-charts, token sync); `pipeline/composite` gated behind `encode` (fixes `--no-default-features`); `Cargo.toml` `default-run`.
 - **Known gated (not in this build):** 10.2 `PASS_TEXTURE` zero-copy map (DRM bindings absent — falls back to upload); 13.3 dual-output live sync; 14.1 module routing/UI; 14.2 WebSocket RPC.
 
 ## [0.1.0-beta.4] - 2026-11-26
 
 ### Changed
+
 - **Linear palette v6.1 — Burgundy primary, no green, no charts (`DESIGN.md` v6.1):** The shared `src/styles/linear-theme.css` (byte-identical across all six apps) drops green, teal, `--blue-text`, `--chip-blue` and the `--btn-primary-*` pair, and adds `--sky-text` / `--chip-sky`; positive, healthy, online, done and up states now use **sky** instead of green. A new per-app `src/styles/app-accent.css` carries this app's single primary accent, **Studio Burgundy** (`--primary` family), used for the Record CTA, switches, faders, selection/region borders, focus rings, links and the assigned chip. `src/styles/recording-tokens.css` is reduced to the recording-only `--rec-red` (live dot and timer); the live state always pairs a pulsing dot with a `REC` label. All components were repointed by role and the Tailwind bridge in `src/tailwind.css` remapped.
 - **Charts removed:** ECharts is dropped from this app (capture/streaming needs no dashboard charts). `TelemetryDeck` now renders stat cards (frame rate, bitrate, dropped frames — dropped tinted `--red-text` only above zero), a Live/Idle `StatusPill`, and a single encode-budget `ProgressRow`. `echarts-linear-theme.ts`, `DonutLegend` and `RangeTabs` are deleted and the `echarts` dependency removed (main bundle ~1,534 kB → ~408 kB).
 
 ### Added / Changed (enforcement & build)
+
 - **`check:linear` hardening:** fails on any green/teal hue (75–170°) or `green|emerald|teal|lime` class, any foreign-app primary accent value, any `echarts` / `echarts-linear-theme` import, and palette-file drift (pinned sha256 for `linear-theme.css` and `app-accent.css`), in addition to the existing blur/translucency/glow/shadow/pill/retired-value rules.
 - **Build:** added `default-run = "screen-studio-pro"` to `src-tauri/Cargo.toml` so `cargo run` / `tauri dev` build the app binary rather than the `ssp-mux` helper (two binaries, no default).
 
 ## [0.1.0-beta.3] - 2026-11-25
 
 ### Fixed
+
 - **Multi-distro FFmpeg SONAME crash (`libavutil.so.58` / `libavcodec.so.60` not found):** Switched release packaging in `.github/workflows/release.yml` (via `zvirox/release-workflows@v1` `per_distro_build: true`) to compile release binaries natively inside Ubuntu 24.04, Fedora Latest (`ffmpeg-free-devel`), and Arch Linux Latest (`ffmpeg`) containers instead of repacking one Ubuntu-linked binary across incompatible FFmpeg ABIs.
 - **Explicit runtime dependencies & custom protocol:** Added `ffmpeg` and ALSA runtime dependencies (`libasound2t64 | libasound2` for `.deb`, `alsa-lib` + `(libav*-free or ffmpeg-libs)` for `.rpm`, `ffmpeg` + `alsa-lib` for `.pkg.tar.zst`) in `packaging/nfpm.yaml`, enabled `--features custom-protocol` explicitly in release builds, and excluded `ubuntu:22.04` smoke test (`smoke_ubuntu22: false`) since `ssp-mux` uses FFmpeg >= 5.1 `AVChannelLayout`.
 - **CI & container smoke-test hardening:** Added early `--version` / `-V` CLI handling in `src-tauri/src/main.rs` so headless containers can execute `screen-studio-pro --version` (`check_version_flag: true`), verified shared-library resolution (`ldd`) across `/usr/bin/*` ELF binaries in clean containers, and added `npm run check:linear` and `npm run build` to `.github/workflows/ci.yml`.

@@ -114,6 +114,9 @@ pub trait LiveSource: Send {
         None
     }
     /// 12.1: the capture-tier drop counter (for the stats classifier).
+    /// The classifier only exists in encode builds; count-only builds
+    /// still expose the seam but never read it.
+    #[allow(dead_code)]
     fn drops(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
         None
     }
@@ -177,6 +180,8 @@ impl CaptureHandle {
     }
 
     /// 12.1: the active source's capture-drop counter (None when idle).
+    /// Encoded stats are the only consumer (encode builds).
+    #[allow(dead_code)]
     pub fn drops(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
         match &*self.locked() {
             Slot::Active(source) => source.drops(),

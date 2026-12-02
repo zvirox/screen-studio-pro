@@ -1,4 +1,4 @@
-/* Contract mirror of API.md v1.8.0 — the webview half of ARCHITECTURE §2's
+/* Contract mirror of API.md v1.10.0 — the webview half of ARCHITECTURE §2's
    `types/ipc.ts` ↔ `src-tauri/ipc/` pairing (TESTING §1 P1: #1 breakage risk).
    JSON-projection law (API §5.2): Rust truth is a superset — consumers must
    tolerate unknown/additional fields; this file pins the webview's subset.
@@ -6,7 +6,7 @@
 
    `ipcContract` pins the whole contract (API §5.1); the Rust twin is
    `ipc/commands.rs::IPC_CONTRACT_VERSION`. Bump both, and API.md, together. */
-export const IPC_CONTRACT_VERSION = "1.8.0";
+export const IPC_CONTRACT_VERSION = "1.10.0";
 
 /* ---------- §1 Standard Error Format ---------- */
 
@@ -90,7 +90,7 @@ export interface Hello {
 
 /* ---------- §2.6 Settings (TOML sections; PRD §7.5 groups) ---------- */
 
-export type SettingsSection = "capture" | "audio" | "files" | "shortcuts";
+export type SettingsSection = "capture" | "audio" | "files" | "shortcuts" | "remote";
 
 export interface CaptureSettings {
   /** M10: 30 or 60 only. */
@@ -166,6 +166,14 @@ export interface Settings {
   shortcuts: ShortcutsSettings;
   /** 14.1: dynamic module registry (each dir scanned for *.so). */
   modules: ModuleEntry[];
+  /** 14.2: opt-in loopback-only companion WebSocket server (API §8). */
+  remote: RemoteSettings;
+}
+
+/** 14.2: companion control settings; no UI toggle while DESIGN is locked. */
+export interface RemoteSettings {
+  enabled: boolean;
+  port: number;
 }
 
 /** 14.1: one dynamic-module source directory (Rust `ModuleEntry`). */

@@ -156,8 +156,8 @@ const DUMMY_SETTINGS: Settings = {
     micDeviceId: null,
     desktopAudio: true,
     echoCancel: false,
-  noiseSuppression: true,
-  ducking: true,
+    noiseSuppression: true,
+    ducking: true,
     micEnabled: true,
     micMuted: false,
     micLevel: 100,
@@ -176,6 +176,7 @@ const DUMMY_SETTINGS: Settings = {
     stop: "Ctrl+Shift+S",
   },
   modules: [],
+  remote: { enabled: false, port: 8765 },
 };
 
 describe("Studio Store Integration: 7 UI v3 Features (Tier 1 & Tier 2)", () => {
@@ -340,7 +341,10 @@ describe("Studio Store Integration: 7 UI v3 Features (Tier 1 & Tier 2)", () => {
         droppedFrames: 0,
         encodeTimeMs: 4.2,
         lufs: null,
-        truePeak: 0, dropClass: "none" as const, dropRatio: 0, encodeLatencyUs: 0,
+        truePeak: 0,
+        dropClass: "none" as const,
+        dropRatio: 0,
+        encodeLatencyUs: 0,
       };
       useSspStore.getState().onStats(statsEvt);
 
@@ -661,9 +665,9 @@ describe("Studio Store Integration: 7 UI v3 Features (Tier 1 & Tier 2)", () => {
         encoder: "vaapi",
         qualityPreset: "discord",
         cameraSelfInsert: false,
-    audioTracks: [],
-    replayEnabled: false,
-    dualOutput: false,
+        audioTracks: [],
+        replayEnabled: false,
+        dualOutput: false,
       });
       await useSspStore.getState().loadPresets();
 

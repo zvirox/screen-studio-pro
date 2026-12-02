@@ -282,6 +282,8 @@ fn deliver(counting: &mut FrameCounting, frame: Frame) {
 pub struct StreamGuard {
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU64>,
+    /// 12.1: read only by the encode-gated stats classifier.
+    #[allow(dead_code)]
     drops: Arc<AtomicU64>,
     lost_slot: LostSlot,
     thread: Option<JoinHandle<()>>,
@@ -289,6 +291,8 @@ pub struct StreamGuard {
 
 impl StreamGuard {
     /// 12.1: the shared capture-drop counter (for the stats classifier).
+    /// No consumer in count-only builds; keep the seam for encode builds.
+    #[allow(dead_code)]
     pub fn drops(&self) -> Arc<AtomicU64> {
         self.drops.clone()
     }

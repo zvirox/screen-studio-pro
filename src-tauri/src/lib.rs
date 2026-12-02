@@ -5,6 +5,7 @@ mod encode;
 mod ipc;
 mod library;
 mod pipeline;
+pub mod remote;
 mod settings;
 pub mod starship_bridge;
 mod tray;
@@ -228,6 +229,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // failure is non-fatal — the local Tauri surface remains fully usable.
     if let Err(err) = starship_bridge::start(app.handle()) {
         tracing::warn!(code = %err.code(), "Starship bridge unavailable; local UI unchanged");
+    }
+    // PLAN 14.2: optional loopback companion bridge. Disabled by default;
+    // a bind failure is logged and never blocks the local UI.
+    if let Err(err) = remote::start(app.handle()) {
+        tracing::warn!(code = %err.code(), "Companion bridge unavailable; local UI unchanged");
     }
     Ok(())
 }

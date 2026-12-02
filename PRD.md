@@ -1,6 +1,6 @@
 # PRD — ScreenStudio Pro
 
-**Status:** Beta v0.1 (`0.1.0-beta.1` codebase active) · **Owner:** zvirox · **Updated:** 2026-11-25
+**Status:** Beta v0.1 (`0.1.0-beta.5` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-02
 
 ---
 
@@ -61,7 +61,7 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 - **N3.** No Windows/macOS support. Linux only, Wayland-first (with X11 portal support).
 - **N4.** No built-in video editor beyond a trim-crop at export.
 - **N5.** No plugin/extension ecosystem, no scripting (Lua/JS).
-- **N6.** No cloud accounts, telemetry-vendoring, or SaaS of any kind.
+- **N6.** No cloud accounts, telemetry-vendoring, or SaaS of any kind. The opt-in **loopback-only** companion control socket (Phase 14.2) is local automation on the same machine, not a network service; no WAN listener, upload or outbound endpoint is shipped.
 - **N7.** No claiming frame-for-frame color-grading parity with pro tools — colorists stay on OBS/ffmpeg.
 
 ### Anti-Goals (would be failure even if implemented)
@@ -259,10 +259,10 @@ Development and release progression follow three strict lifecycle tiers:
 │ STRICT ALPHA        │ Phases 0 – 9                        │ v0.0.1-alpha.1 →           │
 │                     │ Foundation, Core Capture, Audio,    │ v0.1.0-alpha.x             │
 │                     │ Camera PiP, Library, Linear UI,     │ (Current tag baseline:     │
-│                     │ Ecosystem Bridge, Container Safety  │  v0.1.0-beta.1)            │
+│                     │ Ecosystem Bridge, Container Safety  │  v0.1.0-beta.5)            │
 ├─────────────────────┼─────────────────────────────────────┼────────────────────────────┤
-│ STRICT BETA         │ Phases 10 – 14                      │ v0.9.0-beta.1 →            │
-│                     │ Zero-Copy GPU, Hardware Encoders,   │ v0.9.x-beta.*              │
+│ STRICT BETA         │ Phases 10 – 14                      │ v0.1.0-beta.2 →            │
+│                     │ Zero-Copy GPU, Hardware Encoders,   │ v0.1.0-beta.x              │
 │                     │ Pro Audio DSP, Multitrack,          │                            │
 │                     │ Telemetry, Replay Buffer, Plugins   │                            │
 ├─────────────────────┼─────────────────────────────────────┼────────────────────────────┤
@@ -274,14 +274,15 @@ Development and release progression follow three strict lifecycle tiers:
 
 ### 10.1 Alpha Foundation (Phases 0 – 9)
 
-- **Focus:** Vertical recording foundation, Wayland portal capture (`ashpd`), lock-free SPSC frame ring, x264 software encoder, floating HUD window, Camera PiP, Library with thumbnails, **final locked Linear UI (`DESIGN.md v6.0`)**, Starship Control UDS bridge runtime wiring (Phase 8), and container crash-resilience with native hybrid MP4 (`hybrid_mp4`) and isolated subprocess muxing (`ssp-mux`) (Phase 9).
-- **Current App Version:** `0.1.0-beta.1` (Phases 0–7 core recording & Linear UI finalized; Phase 8 runtime UDS daemon + CET export and Phase 9 hybrid MP4/subprocess muxer remain pending before Beta hardening exits).
+- **Focus:** Vertical recording foundation, Wayland portal capture (`ashpd`), lock-free SPSC frame ring, x264 software encoder, floating HUD window, Camera PiP, Library with thumbnails, **final locked Linear UI (`DESIGN.md v6.1`)**, Starship Control UDS bridge runtime wiring (Phase 8), and container crash-resilience with native hybrid MP4 (`hybrid_mp4`) and isolated subprocess muxing (`ssp-mux`) (Phase 9).
+- **Current App Version:** `0.1.0-beta.5` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
 - **Exit Criteria:** Zero corrupted recordings under force-kill stress testing; automated release artifacts (exclusively `.deb`, `.rpm`, `.pkg.tar.zst` via `nfpm`, plus `SHA256SUMS`) pass clean-container CI smoke tests.
 
 ### 10.2 Strict Beta Releases (Phases 10 – 14)
 
 - **Focus:** Zero-copy PipeWire DMA-BUF GPU texture ingestion (`SPA_DATA_DmaBuf`), active VAAPI (`hw_vaapi`) and NVENC (`hw_nvenc`) hardware encoders, studio-grade DSP (RNNoise voice isolation, sidechain ducking, anti-feedback protection), multitrack audio isolation (Tracks 1–3), granular diagnostics (Rendering Lag vs Encoding Lag), canvas scaling & replay buffer, and dynamic module loading with remote control RPC bridge.
-- **Target Versions:** `v0.9.0-beta.1` through `v0.9.x-beta.*`.
+- **Target Versions:** `v0.1.0-beta.2` through `v0.1.0-beta.x` (original planning names `v0.9.x-beta.*` were superseded by the published tag scheme).
+- **14.2 companion scope (explicit overrule, 2026-12-02):** an opt-in, loopback-only WebSocket control surface joins the UDS bridge. It exposes the same recording tools, ordered fail-fast request batches and existing state-event topics. It is off by default, binds loopback only (no uid guarantee — `SO_PEERCRED` does not work on TCP; UDS keeps its uid check), carries no media bytes, and does not add HTTP, cloud, LAN/WAN discovery or a UI toggle (the Linear UI stays locked).
 - **Exit Criteria for Beta:** Performance targets qualified across Intel, AMD, and NVIDIA hardware (**dropped frames < 0.5%** at 1080p60 on hardware encoders, **RSS < 150 MB**, **A/V drift < 50 ms over 60-min takes**); multitrack files verified in DaVinci Resolve and Kdenlive.
 
 ### 10.3 First Stable Release (`v1.0.0`)

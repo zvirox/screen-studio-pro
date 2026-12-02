@@ -15,7 +15,7 @@ disk": Rust caches, every write persists), API §2.6 command semantics
 (camelCase) so hand-editing matches the contract — one naming mind. */
 
 /// The section ids of API §2.6 — external shape, also the TOML table names.
-pub const SECTIONS: [&str; 4] = ["capture", "audio", "files", "shortcuts"];
+pub const SECTIONS: [&str; 5] = ["capture", "audio", "files", "shortcuts", "remote"];
 
 /* ---------- schema (deny_unknown_fields = schema_mismatch on the wire) ---------- */
 
@@ -28,6 +28,17 @@ pub struct Settings {
     pub shortcuts: Shortcuts,
     /// 14.1: dynamic module registry (each `dir` is scanned for `*.so`).
     pub modules: Vec<ModuleEntry>,
+    /// 14.2: opt-in loopback-only companion WebSocket server (API §8).
+    pub remote: Remote,
+}
+
+/// 14.2: loopback companion control. Off by default; binding a privileged
+/// or already-used port is logged, never fatal to the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Remote {
+    pub enabled: bool,
+    pub port: u16,
 }
 
 /// 14.1: one dynamic-module source directory (settings `[modules]]`).
@@ -197,6 +208,10 @@ pub fn validate(settings: &Settings) -> Result<(), CoreError> {
     }
     if !(64..=16_384).contains(&f.auto_split_size_mb) {
         return Err(invalid("Auto-split size must be 64–16384 MB."));
+    }
+    // 14.2: the companion server is opt-in and never binds a privileged port.
+    if !(1024..=65535).contains(&settings.remote.port) {
+        return Err(invalid("Companion port must be 1024–65535."));
     }
     for combo in [
         &settings.shortcuts.quick_record,

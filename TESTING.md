@@ -217,9 +217,13 @@ Legend: `type` = unit (U) / integration (I) / e2e-shell (S) / manual (M) / prope
 **Commands (live & CI-verified):**
 
 ```bash
-# Full pre-PR / CI parity gate (Frontend Linear check + TS + ESLint + Vitest + Build, plus Rust fmt/clippy/test)
+# Full pre-PR / CI parity gate (Frontend Linear check + TS + ESLint + Vitest + Build, plus Rust fmt/clippy/test both feature sets)
 npm run check:linear && npm run typecheck && npm run lint && npm test -- --run && npm run build
 cd src-tauri && cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd src-tauri && cargo clippy --no-default-features --all-targets -- -D warnings && cargo test --no-default-features
+
+# Release tag gate (release.yml `validate-lock` job, needed by the packaging job)
+cargo metadata --locked --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
 
 # Hardware / manual-gated tests (#[ignore]d in CI)
 cd src-tauri && SSP_LOG_LEVEL=debug cargo test -- --ignored --nocapture
@@ -238,6 +242,8 @@ Run on: KDE Plasma Wayland (tested baseline), Arch + Hyprland, Fedora, plus niri
 
 **Install & packaging (`nfpm` — `.deb` / `.rpm` / `.pkg.tar.zst`)**
 
+- [x] Local `cargo metadata --locked` consistency check passes; `ci.yml` runs it on every main commit and `release.yml` gates the reusable packaging workflow on it (first tagged release exercising the gate is still pending)
+- [x] Phase 14.2 automated companion gates: loopback-only bind (no WAN address), real local WebSocket handshake + `tools/list` + two-call batch + subscribed `recording/tick` event frame, fail-fast batch bounds (1–32 calls), §1 error shape, and settings `remote` defaults/validation. UDS §7 same-uid check unchanged; WS has no uid check (AF_INET has no `SO_PEERCRED`) — documented trust boundary.
 - [ ] Clean-container install/uninstall verification across Ubuntu `.deb`, Fedora `.rpm`, and Arch `.pkg.tar.zst` (desktop entry, icon, launcher)
 - [ ] Fresh profile `install → first saved file` timed (<60s target, PRD G3)
 - [x] About pane dynamically displays `tauri.conf.json` version and `ipcContract` (`1.6.0`)
@@ -247,7 +253,7 @@ Run on: KDE Plasma Wayland (tested baseline), Arch + Hyprland, Fedora, plus niri
 - [x] Monitor recording + KDE portal consent + ffprobe playable MKV/MP4 + SQLite `library.db` row (live KDE verified)
 - [x] Pause/resume live take excludes paused time & audio A/B mute verified on KDE (Phase 2 live gates, 2026-11-17)
 - [x] MKV crash-tolerance verified automatically (`mem::forget` / `avio_flush` ffprobe test); Phase 9.2 `ssp-mux` EOF finalization + `ChildStdin`-drop simulation green — real killed-parent `SIGKILL` gate still pending (not claimed)
-- [x] Phase 9.3 automated gates: native chapter tags via `ffprobe -show_chapters`, two gapless probeable segments with ordered `segment_json`, settings threshold bounds, and IPC 1.8.0 contract parity.
+- [x] Phase 9.3 automated gates: native chapter tags via `ffprobe -show_chapters`, two gapless probeable segments with ordered `segment_json`, settings threshold bounds, and IPC 1.8.0 contract parity (contract now 1.10.0 after the beta.5 documentation sync and Phase 14.2's loopback bridge).
 - [x] Phase 9 automated SIGKILL gate: `sigkill_parent_leaves_probeable_file` re-execs the test harness, kills the real parent with `kill -9`, and ffprobes the orphaned `ssp-mux` child's finalized file. `mpv` full-seek playback remains a human gate.
 - [x] VAAPI real encoding verification (2026-11-25, TigerLake Iris Xe): real `h264_vaapi` take ffprobed as h264/yuv420p in MKV and hybrid MP4; release perf take measured 0% steady drops, 126 MiB RSS, 10.6 ms A/V drift (PRD §8 short-take gates pass). Shortened soak (5 × 60 s) held 0 drops/take, 113–128 MiB RSS and 10.66 ms drift with flat threads.
 - [ ] NVENC real encoding verification — compiles and probes, but this host has no NVIDIA device; needs an NVIDIA test machine (no performance claim here)

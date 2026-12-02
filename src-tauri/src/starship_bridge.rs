@@ -5,7 +5,6 @@
 //! Every tool calls the same single `AppState` lifecycle the tray and Tauri
 //! IPC use — no fabricated session ids, paths, durations, or zoom state.
 
-#[cfg(feature = "encode")]
 use serde_json::Value;
 use serde_json::json;
 use starship_plugin::{AppManifest, BridgeServer, PluginBridge, PluginTool, bridge_dir};
@@ -17,8 +16,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tauri::Manager;
 
-#[cfg(feature = "encode")]
-use crate::app_state::Action;
 use crate::util::error::CoreError;
 
 const APP_ID: &str = "ssp";
@@ -71,7 +68,7 @@ fn manifest() -> AppManifest {
     }
 }
 
-fn tool_definitions() -> Vec<PluginTool> {
+pub(crate) fn tool_definitions() -> Vec<PluginTool> {
     // `mut` is only needed when the encode feature adds the recording tools.
     #[allow(unused_mut)]
     let mut tools = vec![PluginTool {
@@ -137,7 +134,6 @@ fn tool_definitions() -> Vec<PluginTool> {
     tools
 }
 
-#[cfg(feature = "encode")]
 fn bridge_error(err: CoreError) -> String {
     json!({
         "code": err.code(),
@@ -148,19 +144,104 @@ fn bridge_error(err: CoreError) -> String {
 }
 
 #[cfg(feature = "encode")]
-fn required_id(params: &Value, app: &tauri::AppHandle) -> Result<String, String> {
+fn required_id(params: &Value, app: &tauri::AppHandle) -> Result<String, CoreError> {
     if let Some(id) = params.get("recordingId").and_then(Value::as_str) {
         return Ok(id.to_owned());
     }
     crate::app_state::bridge_snapshot(app)
         .recording_id
-        .ok_or_else(|| {
-            bridge_error(CoreError::ipc(
-                "ipc.bad_state",
+        .ok_or_else(|| CoreError::ipc("ipc.bad_state", false, "No recording is running."))
+}
+
+/// The ONE external tool dispatcher (API §7/§8). Both the UDS bridge and
+/// the optional loopback WS surface call it, so neither can diverge from
+/// the tray/IPC lifecycle. Async so WS clients never `block_on` inside a
+/// Tokio task; the synchronous UDS closures wrap it in `block_on`.
+#[cfg_attr(not(feature = "encode"), allow(unused_variables))]
+pub async fn invoke_tool(
+    name: &str,
+    params: &Value,
+    app: &tauri::AppHandle,
+) -> Result<Value, CoreError> {
+    match name {
+        "ssp.capture.status" => {
+            let snapshot = crate::app_state::bridge_snapshot(app);
+            Ok(json!({
+                "sourceReady": snapshot.source_ready,
+                "recordingId": snapshot.recording_id,
+                "paused": snapshot.paused,
+                "ended": snapshot.ended,
+                "pendingSave": snapshot.pending,
+            }))
+        }
+        #[cfg(feature = "encode")]
+        "ssp.capture.start_recording" => {
+            let selected =
+                crate::ipc::commands::select_source("monitor", None, app.clone()).await?;
+            let source_id = selected
+                .get("sourceId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    CoreError::capture(
+                        "capture.invalid_kind",
+                        false,
+                        "The portal did not return a source id.",
+                    )
+                })?
+                .to_owned();
+            let mut reply = crate::app_state::run(
+                app.clone(),
+                crate::app_state::Action::Start {
+                    source_id: Some(source_id.clone()),
+                    output_dir: None,
+                    region_rect: None,
+                    camera_id: None,
+                },
                 false,
-                "No recording is running.",
-            ))
-        })
+            )
+            .await?;
+            if let Some(map) = reply.as_object_mut() {
+                map.insert("source".to_owned(), json!({
+                    "id": source_id,
+                    "label": selected.get("label").cloned().unwrap_or(Value::Null),
+                    "capabilities": selected.get("capabilities").cloned().unwrap_or(Value::Null),
+                }));
+            }
+            Ok(reply)
+        }
+        #[cfg(feature = "encode")]
+        "ssp.capture.stop_recording" => {
+            let id = params
+                .get("recordingId")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            crate::app_state::run(app.clone(), crate::app_state::Action::Stop(id), false).await
+        }
+        #[cfg(feature = "encode")]
+        "ssp.capture.pause_recording" => {
+            let id = required_id(params, app)?;
+            crate::app_state::run(app.clone(), crate::app_state::Action::Pause(id), false).await
+        }
+        #[cfg(feature = "encode")]
+        "ssp.capture.resume_recording" => {
+            let id = required_id(params, app)?;
+            crate::app_state::run(app.clone(), crate::app_state::Action::Resume(id), false).await
+        }
+        #[cfg(feature = "encode")]
+        "ssp.capture.flag" => {
+            let id = required_id(params, app)?;
+            let label = params
+                .get("label")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            crate::ipc::commands::flag_recording(id, label, app.clone()).await
+        }
+        _ => Err(CoreError::ipc(
+            "ipc.unknown_command",
+            false,
+            "Unknown automation tool.",
+        )),
+    }
 }
 
 fn build_bridge(app: tauri::AppHandle) -> PluginBridge {
@@ -173,15 +254,9 @@ fn build_bridge(app: tauri::AppHandle) -> PluginBridge {
                 .first()
                 .expect("status tool is always present")
                 .clone(),
-            move |_params, _reporter| {
-                let snapshot = crate::app_state::bridge_snapshot(&app);
-                Ok(json!({
-                    "sourceReady": snapshot.source_ready,
-                    "recordingId": snapshot.recording_id,
-                    "paused": snapshot.paused,
-                    "ended": snapshot.ended,
-                    "pendingSave": snapshot.pending,
-                }))
+            move |params, _reporter| {
+                tauri::async_runtime::block_on(invoke_tool("ssp.capture.status", &params, &app))
+                    .map_err(bridge_error)
             },
         );
     }
@@ -193,89 +268,41 @@ fn build_bridge(app: tauri::AppHandle) -> PluginBridge {
         for tool in tools.into_iter().skip(1) {
             let app = app.clone();
             match tool.name.as_str() {
-                "ssp.capture.start_recording" => bridge.register_tool(tool, move |_, _| {
-                    let app = app.clone();
-                    tauri::async_runtime::block_on(async move {
-                        let selected = crate::ipc::commands::select_source(
-                            "monitor", None, app.clone(),
-                        )
-                        .await
-                        .map_err(bridge_error)?;
-                        let source_id = selected
-                            .get("sourceId")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| bridge_error(CoreError::capture(
-                                "capture.invalid_kind",
-                                false,
-                                "The portal did not return a source id.",
-                            )))?
-                            .to_owned();
-                        let mut reply = crate::app_state::run(
-                            app,
-                            Action::Start {
-                                source_id: Some(source_id.clone()),
-                                output_dir: None,
-                                region_rect: None,
-                                camera_id: None,
-                            },
-                            false,
-                        )
-                        .await
-                        .map_err(bridge_error)?;
-                        if let Some(map) = reply.as_object_mut() {
-                            map.insert("source".to_owned(), json!({
-                                "id": source_id,
-                                "label": selected.get("label").cloned().unwrap_or(Value::Null),
-                                "capabilities": selected.get("capabilities").cloned().unwrap_or(Value::Null),
-                            }));
-                        }
-                        Ok(reply)
-                    })
+                "ssp.capture.start_recording" => bridge.register_tool(tool, move |params, _| {
+                    tauri::async_runtime::block_on(invoke_tool(
+                        "ssp.capture.start_recording",
+                        &params,
+                        &app,
+                    ))
+                    .map_err(bridge_error)
                 }),
                 "ssp.capture.stop_recording" => bridge.register_tool(tool, move |params, _| {
-                    let app = app.clone();
-                    let id = params
-                        .get("recordingId")
-                        .and_then(Value::as_str)
-                        .map(ToOwned::to_owned);
-                    tauri::async_runtime::block_on(crate::app_state::run(
-                        app,
-                        Action::Stop(id),
-                        false,
+                    tauri::async_runtime::block_on(invoke_tool(
+                        "ssp.capture.stop_recording",
+                        &params,
+                        &app,
                     ))
                     .map_err(bridge_error)
                 }),
                 "ssp.capture.pause_recording" => bridge.register_tool(tool, move |params, _| {
-                    let app = app.clone();
-                    let id = required_id(&params, &app)?;
-                    tauri::async_runtime::block_on(crate::app_state::run(
-                        app,
-                        Action::Pause(id),
-                        false,
+                    tauri::async_runtime::block_on(invoke_tool(
+                        "ssp.capture.pause_recording",
+                        &params,
+                        &app,
                     ))
                     .map_err(bridge_error)
                 }),
                 "ssp.capture.resume_recording" => bridge.register_tool(tool, move |params, _| {
-                    let app = app.clone();
-                    let id = required_id(&params, &app)?;
-                    tauri::async_runtime::block_on(crate::app_state::run(
-                        app,
-                        Action::Resume(id),
-                        false,
+                    tauri::async_runtime::block_on(invoke_tool(
+                        "ssp.capture.resume_recording",
+                        &params,
+                        &app,
                     ))
                     .map_err(bridge_error)
                 }),
                 "ssp.capture.flag" => bridge.register_tool(tool, move |params, _| {
-                    let app = app.clone();
-                    let id = required_id(&params, &app)?;
-                    let label = params
-                        .get("label")
-                        .and_then(Value::as_str)
-                        .map(ToOwned::to_owned);
-                    tauri::async_runtime::block_on(crate::ipc::commands::flag_recording(
-                        id, label, app,
-                    ))
-                    .map_err(bridge_error)
+                    tauri::async_runtime::block_on(invoke_tool("ssp.capture.flag", &params, &app))
+                        .map_err(bridge_error)
                 }),
                 _ => {}
             }
@@ -285,17 +312,23 @@ fn build_bridge(app: tauri::AppHandle) -> PluginBridge {
     bridge
 }
 
-fn current_uid() -> Option<u32> {
+pub(crate) fn current_uid() -> Option<u32> {
     std::fs::metadata("/proc/self")
         .ok()
         .map(|metadata| metadata.uid())
 }
 
-fn uid_allowed(peer_uid: u32, owner_uid: u32) -> bool {
+pub(crate) fn uid_allowed(peer_uid: u32, owner_uid: u32) -> bool {
     peer_uid == owner_uid
 }
 
 fn peer_uid(stream: &UnixStream) -> Option<u32> {
+    peer_uid_fd(stream.as_raw_fd())
+}
+
+/// Same `SO_PEERCRED` law for any accepted socket (API §7 UDS, §8 loopback
+/// TCP). Exposed crate-wide so the WS server applies the identical policy.
+pub(crate) fn peer_uid_fd(fd: i32) -> Option<u32> {
     let mut cred = PeerCred {
         pid: 0,
         uid: u32::MAX,
@@ -304,7 +337,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
     let mut len = size_of::<PeerCred>() as u32;
     let rc = unsafe {
         getsockopt(
-            stream.as_raw_fd(),
+            fd,
             SOL_SOCKET,
             SO_PEERCRED,
             std::ptr::from_mut(&mut cred).cast::<c_void>(),

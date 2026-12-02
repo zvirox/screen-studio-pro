@@ -69,10 +69,25 @@ jobs:
         run: cargo fmt --all -- --check
         working-directory: src-tauri
 
+      # A version bump without its root Cargo.lock update broke beta.5's
+      # release; fail here, on the commit, instead of at tag time.
+      - name: Lockfile consistency
+        run: cargo metadata --locked --format-version 1 > /dev/null
+        working-directory: src-tauri
+
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
 
+      # Count-only builds omit the encode feature; keep that gate honest too.
+      - name: Clippy (no default features)
+        run: cargo clippy --no-default-features --all-targets -- -D warnings
+        working-directory: src-tauri
+
       - name: Tests
         run: cargo test
+        working-directory: src-tauri
+
+      - name: Tests (no default features)
+        run: cargo test --no-default-features
         working-directory: src-tauri

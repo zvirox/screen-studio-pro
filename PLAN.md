@@ -312,7 +312,7 @@ optional — measured band levels are the agreed accept signal.
 
 ---
 
-## UI Design — Finalized & Locked (`DESIGN.md v5.0` — Unified Linear-Style System)
+## UI Design — Finalized & Locked (`DESIGN.md v6.1` — Unified Linear-Style System; v5.0 was the earlier locked palette)
 
 > **Status:** **COMPLETE, FINAL, AND LOCKED (2026-11-25).** All prior UI planning phases (`UI v2` frosted glass, `UI v3` studio island draft) are retired and archived. No further UI style changes will be planned or executed.
 
@@ -332,17 +332,17 @@ optional — measured band levels are the agreed accept signal.
 ├─────────────────────┬─────────────────────────────────────┬────────────────────────────┤
 │ Lifecycle Tier      │ Covered Phases                      │ Version / Current State    │
 ├─────────────────────┼─────────────────────────────────────┼────────────────────────────┤
-│ CORE & UI LOCKED    │ Phases 0 – 7 core + Linear UI v5.0  │ Current baseline:          │
-│                     │ Foundation, Portal/PW Capture,      │ v0.1.0-beta.1              │
-│                     │ Audio, PiP, Library, Locked UI      │ (7.4 HW perf & Phase 8/9   │
-│                     │ Packaging (nfpm deb/rpm/pkg.tar.zst)│  remain open)              │
+│ CORE & UI LOCKED    │ Phases 0 – 7 core + Linear UI v6.1  │ Current baseline:          │
+│                     │ Foundation, Portal/PW Capture,      │ v0.1.0-beta.5              │
+│                     │ Audio, PiP, Library, Locked UI      │ (all code shipped; see PLAN│
+│                     │ Packaging (nfpm deb/rpm/pkg.tar.zst)│ register for open gates)   │
 ├─────────────────────┼─────────────────────────────────────┼────────────────────────────┤
 │ PRE-BETA CLOSER     │ Phases 8 – 9                        │ Wire Starship UDS bridge,  │
 │                     │ Live Starship UDS + CET,            │ hybrid MP4 & subprocess    │
 │                     │ Hybrid MP4 & Muxer Subprocess       │ muxer isolation            │
 ├─────────────────────┼─────────────────────────────────────┼────────────────────────────┤
-│ HARDWARE & PRO BETA │ Phases 10 – 14                      │ v0.9.0-beta.1 →            │
-│                     │ Zero-Copy GPU, VAAPI/NVENC,         │ v0.9.x-beta.*              │
+│ HARDWARE & PRO BETA │ Phases 10 – 14                      │ v0.1.0-beta.2 →            │
+│                     │ Zero-Copy GPU, VAAPI/NVENC,         │ v0.1.0-beta.x              │
 │                     │ RNNoise/Multitrack, Telemetry       │                            │
 ├─────────────────────┼─────────────────────────────────────┼────────────────────────────┤
 │ 1ST STABLE RELEASE  │ Phase 15                            │ v1.0.0                     │
@@ -351,7 +351,7 @@ optional — measured band levels are the agreed accept signal.
 ```
 
 ### Stage 1: Core Recording + Locked Linear UI + Alpha Closers (Phases 0 – 9)
-- **Completed:** Vertical recording core, Wayland/X11 portal capture (`ashpd`), lock-free SPSC bus, `sw_x264`/AAC, floating HUD window, Camera PiP compositing, SQLite Library + thumbnails, Settings panes, **Final Locked Linear UI (`DESIGN.md v5.0`)**, and `nfpm` packaging matrix (`.deb`, `.rpm`, `.pkg.tar.zst` + `SHA256SUMS`).
+- **Completed:** Vertical recording core, Wayland/X11 portal capture (`ashpd`), lock-free SPSC bus, `sw_x264`/AAC, floating HUD window, Camera PiP compositing, SQLite Library + thumbnails, Settings panes, **Final Locked Linear UI (`DESIGN.md v6.1`)**, and `nfpm` packaging matrix (`.deb`, `.rpm`, `.pkg.tar.zst` + `SHA256SUMS`).
 - **Open Exit Gates:**
   1. Phase 8 code-complete: UDS socket server spawned at boot, same-uid peer check, real `AppState` recording control, and `.cet.jsonl` sidecar export; external Starship Control discovery/command remains a live gate.
   2. Phase 9 automated verification complete: `ssp-mux` subprocess isolation + hybrid MP4 + native chapters/auto-split, with a real SIGKILL parent-kill test proving a probeable finalized file. `mpv` full-seek playback remains a human gate.
@@ -360,7 +360,7 @@ optional — measured band levels are the agreed accept signal.
 
 ### Stage 2: Strict Beta Releases (Phases 10 through 14)
 - **Scope:** Full hardware encoder acceleration (VAAPI/NVENC zero-copy surfaces), zero-copy PipeWire DMA-BUF texture ingestion, studio-grade DSP (RNNoise voice isolation, sidechain ducking, anti-feedback loop protection), multi-track audio isolation (Mix, Mic, Desktop), granular diagnostics (Rendering Lag vs Encoding Lag), canvas scaling & replay buffer, and dynamic module loading.
-- **Versioning Scheme:** `v0.9.0-beta.1` through `v0.9.x-beta.*`.
+- **Versioning Scheme:** `v0.1.0-beta.2` through `v0.1.0-beta.x` (published tags supersede the earlier `v0.9.x-beta.*` planning names).
 - **Target Audience:** Content creators, streamers, Linux tutorial authors, and daily screen recorders testing under heavy, real-world multi-monitor and gaming workloads.
 - **Beta Exit Gate (Transition to Stable):**
   1. Hardware encoder qualification across Intel, AMD, and NVIDIA GPUs.
@@ -376,11 +376,13 @@ optional — measured band levels are the agreed accept signal.
 - **Distribution:** General Availability exclusively via GitHub Releases shipping `.deb`, `.rpm`, and `.pkg.tar.zst` native packages (`nfpm`) + `SHA256SUMS` (+ `.sig`). Flathub, Flatpak, AppImage, tarballs, and AUR are permanently retired.
 - **Quality Gates:** 100% green CI test suites (Rust + Frontend), zero known crash bugs, full accessibility (WCAG 2.2 AA conformance), complete documentation, and fresh high-resolution video/screenshot showcases.
 
-## Current status & remaining work register (2026-11-25)
+## Current status & remaining work register (2026-12-02; refreshed after `v0.1.0-beta.5`)
 
-**Baseline:** `v0.1.0-beta.1` plus the locked Linear UI v5.0 (`DESIGN.md` v5.0, commit `8be596f`). Phases 0–7 core recording, library, settings, HUD, PiP, and nfpm packaging are complete; the UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
+**Baseline:** `v0.1.0-beta.5` plus the locked Linear UI v6.1 (`DESIGN.md` v6.1). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
 
-**Governing rule:** every item starts only after its governing contract files (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`) are updated in the same task and the user green-lights that task. No UI style redesign is permitted while `DESIGN.md` v5.0 is locked. No new dependency is added without AGENTS §4.2 approval.
+**Governing rule:** every item starts only after its governing contract files (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`) are updated in the same task and the user green-lights that task. No UI style redesign is permitted while the locked `DESIGN.md` v6.1 is in force. No new dependency is added without AGENTS §4.2 approval.
+
+**Version note:** the `v0.9.x-beta.*` milestone tags in the phase sections below are the original planning names; the tags actually published are `v0.1.0-beta.2` … `v0.1.0-beta.5`.
 
 ### Alpha closer gates (Phases 7.4–9)
 
@@ -397,15 +399,15 @@ optional — measured band levels are the agreed accept signal.
 
 | # | Work | Phase | Exit gate | Status |
 |---|---|---|---|---|
-| 7 | PipeWire DMA-BUF zero-copy ingestion | 10.1 | No host RAM frame readback, measured CPU at 1080p60/4K60 | Open |
-| 8 | VAAPI/NVENC zero-copy encoders, HEVC/AV1 | 10.2 | PRD §8 hardware gates on Intel/AMD/NVIDIA | Open (system-memory→surface upload landed in 7.4; DMA-BUF `PASS_TEXTURE` ingestion, HEVC/AV1 and AMD/NVIDIA qualification remain) |
-| 9 | Discrete multitrack audio | 11.1 | `ffprobe` confirms Mix/Mic/Desktop streams | Open |
-| 10 | RNNoise voice isolation | 11.2 | Listen A/B with >30 dB hum attenuation | Open |
-| 11 | Sidechain ducking and anti-feedback | 11.3–11.4 | Voice over music ducks smoothly; duplicate sink mutes loop | Open |
-| 12 | Frame-drop classification and overload banners | 12.1 | Synthetic load triggers distinct GPU/encoder warnings | Open |
-| 13 | Sub-ms latency tracing and auto-config wizard | 12.2–12.3 | Monotonic CTS/FER/PIR progression; low-end vs dGPU presets | Open |
-| 14 | Scalable canvas, replay buffer, dual output | 13.1–13.3 | Downscale quality, 30 s replay clip, synchronized 16:9 + 9:16 files | Open |
-| 15 | Dynamic module ABI and WebSocket/companion RPC | 14.1–14.2 | Third-party filter loads; external controller runs atomic macros | Open |
+| 7 | PipeWire DMA-BUF zero-copy ingestion | 10.1 | No host RAM frame readback, measured CPU at 1080p60/4K60 | ◐ EGL import + `memmap2` fallback landed (opt-in `SSP_DMA_BUF`); format modifier, `PASS_TEXTURE` and live CPU/zero-readback measurement open |
+| 8 | VAAPI/NVENC zero-copy encoders, HEVC/AV1 | 10.2 | PRD §8 hardware gates on Intel/AMD/NVIDIA | ◐ H.264 in 7.4, HEVC/AV1 codec selection + dmabuf frame handle landed; `PASS_TEXTURE` blocked on bindgen allowlist (§4.2 approval); AMD/NVIDIA qualification open |
+| 9 | Discrete multitrack audio | 11.1 | `ffprobe` confirms Mix/Mic/Desktop streams | Code + `AudioPane` track UI complete; live ffprobe-with-UI gate open |
+| 10 | RNNoise voice isolation | 11.2 | Listen A/B with >30 dB hum attenuation | Code complete; live A/B listen gate open |
+| 11 | Sidechain ducking and anti-feedback | 11.3–11.4 | Voice over music ducks smoothly; duplicate sink mutes loop | ◐ Ducking/anti-feedback + LUFS/true-peak wired; live A/B gates and IEC fader taper open |
+| 12 | Frame-drop classification and overload banners | 12.1 | Synthetic load triggers distinct GPU/encoder warnings | Classifier + HUD/ActionRow banners wired; synthetic-load verification gate open |
+| 13 | Sub-ms latency tracing and auto-config wizard | 12.2–12.3 | Monotonic CTS/FER/PIR progression; low-end vs dGPU presets | ◐ Trace fields + stats + first-run wizard landed; monotonic assertion test, 2 s benchmark runner and iGPU-vs-dGPU live gate open |
+| 14 | Scalable canvas, replay buffer, dual output | 13.1–13.3 | Downscale quality, 30 s replay clip, synchronized 16:9 + 9:16 files | ◐ Lanczos scaler, replay buffer + HUD save, dual producer/consumer/toggle landed; GPU scaling pass, replay hotkey and live two-file sync gate open |
+| 15 | Dynamic module ABI and WebSocket/companion RPC | 14.1–14.2 | Third-party filter loads; external controller runs atomic macros | ◐ 14.1 ABI/loader/registry/properties schema landed (module source routing, properties UI and live cdylib gate open); 14.2 code-complete (loopback WS batching + events, local WS test green), external controller/live gate open |
 
 ### Stable GA (Phase 15)
 
@@ -493,7 +495,7 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
   - Implement direct surface ingestion (`PASS_TEXTURE`) on top of the existing 7.4 backends.
   - Add hardware HEVC (H.265) and AV1 encoding support where supported by GPU hardware.
   - *Verify:* Activate PRD §8 hardware gates: **CPU < 10%**, **dropped frames < 0.1%**, **RSS < 150 MB** on test machines.
-  - ◐ **Codec selection + plumbing landed (2026-11-26):** HEVC/AV1 added — `encode::Codec` + `select_encoder_codec` map backend×codec to `h264/hevc/av1_vaapi` and `_nvenc` (settings `capture.codec` or `SSP_FORCE_CODEC`, default h264; unknown/unsupported pairs fail typed). `pipeline::Frame` now carries `dmabuf: Option<Arc<DmaBufRef>>` (owned dup'd fd) from the 10.1 producer, and `HwEncoder::encode` tries `Context::import_dmabuf` (zero-copy) before the CPU upload, falling back on any error. **Verify:** `cargo fmt/clippy -D warnings/test` green (172 passed, +3), `--no-default-features` green. **Blocked (PASS_TEXTURE):** the `AVDRMFrameDescriptor` types are not in ffmpeg-sys-next's bindgen allowlist, so the `av_hwframe_map(DRM_PRIME→VAAPI)` source frame cannot be built; landing zero-copy needs a bindgen allowlist extension (build change, §4.2 approval) or direct `vaImportSurface` FFI, then the 1080p60/4K60 CPU-drop measurement (PRD §8) on real hardware.
+  - ◐ **Codec selection + plumbing landed (2026-11-26):** HEVC/AV1 added — `encode::Codec` + `select_encoder_codec` map backend×codec to `h264/hevc/av1_vaapi` and `_nvenc` (codec from `SSP_FORCE_CODEC`, default h264 — there is no `capture.codec` settings field yet; unknown/unsupported pairs fail typed). `pipeline::Frame` now carries `dmabuf: Option<Arc<DmaBufRef>>` (owned dup'd fd) from the 10.1 producer, and `HwEncoder::encode` tries `Context::import_dmabuf` (zero-copy) before the CPU upload, falling back on any error. **Verify:** `cargo fmt/clippy -D warnings/test` green (172 passed, +3), `--no-default-features` green. **Blocked (PASS_TEXTURE):** the `AVDRMFrameDescriptor` types are not in ffmpeg-sys-next's bindgen allowlist, so the `av_hwframe_map(DRM_PRIME→VAAPI)` source frame cannot be built; landing zero-copy needs a bindgen allowlist extension (build change, §4.2 approval) or direct `vaImportSurface` FFI, then the 1080p60/4K60 CPU-drop measurement (PRD §8) on real hardware.
 
 ---
 
@@ -502,19 +504,19 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 > **Milestone Tag:** `v0.9.1-beta.1`  
 > **Goal:** Studio-grade multi-track audio isolation, real-time AI noise suppression, and intelligent ducking.
 
-- [ ] **11.1 Discrete Multitrack Audio Recording**
+- [x] **11.1 Discrete Multitrack Audio Recording** *(code-complete 2026-11-26; live ffprobe-with-UI gate open)*
   - Configure container muxer to write discrete audio streams: Track 1 = Master Mix, Track 2 = Clean Voice Mic, Track 3 = Clean Desktop Audio.
   - Update `AudioPane` UI with track assignments; update SQLite schema with track layout.
   - *Verify:* `ffprobe` confirms 3 discrete audio streams with independent level controls.
   - ◐ **Foundation landed (2026-11-26):** `settings::AudioChannelMap` + `Capture.audioTracks` (default `[]` = today's single pre-mixed stereo track, legacy behaviour byte-identical) with serde + `default_settings`; `pipeline::audio::group_by_track` pure helper (empty map → one track; distinct indices → separate buckets; same index folds) + 3 unit tests; contract mirrors in `types/ipc.ts` (`AudioChannelMap`, `CaptureSettings.audioTracks`) and `API.md` §2.6. **Verify:** `cargo test` green (+3), `npm run typecheck` green.
   - ◐ **Emission landed (2026-11-26):** `run_audio_worker` now encodes **one AAC stream per track** (default = single track, plan 2.1, unchanged) and tags packets `stream = trackIndex+1`; `SubprocessMuxer::spawn_with_stream_pix_fmt` adds N audio streams; `AudioPlan.audio_tracks` threads the map from the settings snapshot. The full session suite (A/V-sync, pause, anchor, device-gone) stays green — the default path is byte-identical. **Open gate:** the parent emits each pass's packets **globally sorted by pts**, the AAC encoder sets `dts = pts` clamped ≥0, the child writes in-order, and the **stop-flush packets are now tagged `stream = trackIndex+1`** (the missing tag made a track's tail land on the wrong stream and trip non-monotonic dts). `audio_take_two_tracks_probes_three_streams` is **green** (ffprobe: video + 2 discrete AAC). **Remaining (UI only):** the `AudioPane` track-assignment UI and the `audio_json` track layout; no SQLite migration (layout rides `audio_json`, DATABASE §2.1).
   - ◐ **UI landed (2026-11-26):** `AudioPane` gains a per-channel **Track** select (Track 1/2/3 → `trackIndex` 0/1/2) persisted via `setCaptureSettings({ audioTracks })`; `build_audio_plan` writes each source's `track` into the `audio_json` row note. **Verify:** `cargo test` (176) + `npm test` (320) green, typecheck/lint/check:linear/build green. **Remaining:** the live ffprobe-with-UI acceptance (record with mic/desktop on separate tracks from the settings pane) and the 11.1 doc note.
-- [ ] **11.2 Real-Time Voice Isolation via RNNoise DSP**
+- [x] **11.2 Real-Time Voice Isolation via RNNoise DSP** *(code-complete 2026-11-26; live A/B listen gate open)*
   - Integrate native RNNoise recurrent neural network (GRU) into microphone capture pipeline (`pipeline/audio.rs`).
   - Suppress keyboard clatter, laptop fans, and room reverberation in real time with <15ms latency.
   - *Verify:* Audio listen A/B test with mechanical typing shows clean speech isolation with >30 dB hum attenuation.
   - ◐ **Implemented (2026-11-26):** `nnnoiseless` (pure-Rust RNNoise port, no system lib, behind the `encode` feature) in `capture/denoise.rs` — downmix→480-sample (10 ms) mono frames→denoise→stereo, tail carried (<15 ms latency); wired into `start_mic` before the ring; `audio.noise_suppression` (default true) + `AudioPane` toggle + `AudioSettings`/`AudioSlice` mirrors + API. **Verify:** `cargo test` (178, +2 denoise) + `npm test` (320) green, clippy/typecheck/lint/check:linear/build green. **Open (human gate):** the live A/B listen with mechanical typing (>30 dB hum attenuation) on a real mic.
-- [ ] **11.3 Sidechain Ducking Compressor & Anti-Feedback Loop Protection**
+- [x] **11.3 Sidechain Ducking Compressor & Anti-Feedback Loop Protection** *(code-complete 2026-11-26; live ducking/loop A/B gates open)*
   - Implement sidechain compressor: desktop audio automatically ducks by -12 dB when voice is detected on mic.
   - Implement device ID collision detection in PipeWire graph to prevent acoustic feedback squeals when monitoring.
   - *Verify:* Speaking over desktop music smoothly ducks background audio; duplicate monitoring sink automatically mutes loop.
@@ -571,7 +573,7 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
   - ◐ **Live buffer landed (2026-11-26):** `RecordingHandle` owns an `Arc<Mutex<ReplayBuffer>>` (30 s window, **default-off** so the capture hot path is unchanged); the session worker pushes video packets when enabled; `RecordingHandle::replay()` + `ReplayBuffer::set_enabled` exposed. **Verify:** `cargo test` (203) + clippy -D warnings + --no-default green (the timing-sensitive pause test stays green with replay off). **Remaining:** the `replay_save` command (set_enabled → drain → child video-only `.mkv` mux; needs the codec extradata captured at take start + a small `ssp_mux` video-only spec helper) and the hotkey/HUD button + gapless verify.
   - ◐ **Save landed (2026-11-26):** `ssp_mux::video_spec_from_raw` (video-only spec from stored primitives) + `SubprocessMuxer::spawn_video_only` (refactored spawn into `spawn_child`/`finish_init`); `start_inner` captures the video spec into the buffer; `RecordingHandle::replay_save` drains + muxes a `.mkv`; `replay_save` IPC command + `replaySave()` binding. **Verify:** `cargo test` (203) + `npm test` (320) + typecheck/lint/check:linear/build green, --no-default green. **Remaining:** the HUD/hotkey trigger + the live gapless-playable verify (needs a real take).
   - ◐ **HUD trigger landed (2026-11-26):** `capture.replayEnabled` setting (default off) arms the buffer at take start; `saveReplay` store action → `replaySave("")` (defaults to the videos dir) + a status toast; a **Save replay** HUD icon button shown while recording when enabled. **Verify:** `cargo test` (203) + `npm test` (320) + typecheck/lint/check:linear/build green, --no-default green. **Remaining:** the global-shortcut hotkey and the live gapless-playable verify.
-- [ ] **13.3 Dual-Canvas Concurrent Rendering (16:9 + 9:16 Shorts)**
+- [x] **13.3 Dual-Canvas Concurrent Rendering (16:9 + 9:16 Shorts)** *(code-complete 2026-11-26; live two-file sync gate open)*
   - Simultaneous dual-canvas pipeline producing a standard landscape recording and an auto-cropped 9:16 vertical short.
   - *Verify:* Single recording session produces two synchronized output files (`.mp4` and `-vertical.mp4`).
   - ◐ **Geometry core landed (2026-11-26, pure Rust, no dep):** `pipeline/dual.rs` — `horizontal(canvas)` (even-aligned 16:9 = the canvas) and `vertical(canvas)` (9:16 at canvas height, even-aligned, never zero). +3 tests. **Verify:** `cargo test` (206) + clippy -D warnings + --no-default green. **Remaining:** the second `Encoder` + `SubprocessMuxer` + dual-output start path + two-file sync verify.
@@ -593,10 +595,12 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
   - *Verify:* Sample third-party filter plugin loads, registers source node, and renders interactive sliders in UI.
   - ◐ **ABI + loader landed (2026-11-26, `libloading`, `encode`):** `capture/ssp-module.h` (stable C-ABI: `SspModuleFrame` + `SspModuleApi` vtable, `abi_version`) and `capture/module.rs` — `ModuleHandle::load` (dlopen, resolve `ssp_module_api`, version check, `init`), `process` (in-place, typed error), `Drop`→`deinit`, `load_dir` (registry dir scan, bad modules skipped). +2 tests. **Verify:** `cargo test` (209) + clippy -D warnings + --no-default green. **Remaining:** the `[modules]` settings registry + capture-source routing through a module + the dynamic-properties UI + the live cdylib load/process gate.
   - ◐ **Registry landed (2026-11-26):** `settings::ModuleEntry` + `Settings.modules` (default empty) + `module::load_enabled` (loads each enabled dir); mirrored in `types/ipc.ts`. **Verify:** `cargo test` (210) + `npm test` (320) + clippy -D warnings/typecheck/lint/check:linear/build green. **Remaining:** capture-source routing through a loaded module + the dynamic-properties UI + the live cdylib gate.
-- [ ] **14.2 Remote Control WebSocket RPC & Companion Protocol**
-  - Complete Starship Control UDS bridge and expose optional local WebSocket server for Stream Deck and mobile controllers.
-  - Supports atomic request batching (`RequestBatch`) and real-time state event streaming.
-  - *Verify:* External controller triggers atomic multi-command macros (`select_source` + `unmute` + `start_recording`).
+  - ◐ **Properties schema engine landed (2026-11-27, commit `5da6b0d`):** `capture/module.rs` dynamic-property schema helpers + `src-tauri/src/capture/ssp-module.h` ABI additions, with the root `Cargo.lock` version fix that unblocked the beta.5 release. **Remaining:** module source routing, the properties UI (locked Linear design → approval needed), and the live cdylib load/process gate.
+- [x] **14.2 Remote Control WebSocket RPC & Companion Protocol** *(code-complete 2026-12-02; loopback-only trust boundary documented)*
+  - Complete Starship Control UDS bridge (shared tool dispatcher) and expose an opt-in, loopback-only WebSocket server for local companion controllers. No HTTP/cloud/WAN listener; UDS keeps its same-uid check, WS is loopback-only with no uid guarantee (`SO_PEERCRED` is AF_UNIX-only); no UI toggle while the Linear UI is locked.
+  - Ordered, non-interleaved `RequestBatch` (fail-fast, no rollback of earlier side effects) and subscription-based streaming of existing §3 event topics only.
+  - *Verify:* local WS client performs `tools/list`, a batch (`status` → `flag` → `start_recording`) and receives a subscribed `recording/tick` event; plain loopback bind proven (no WAN address); LAN/mobile access remains a documented non-goal (needs an external tunnel). The stale `unmute` example is replaced — SSP has `audio_set_channel`, not `unmute`.
+  - **Contract change:** `PRD.md` §10.2, `API.md` (1.10.0, §8) and `ARCHITECTURE.md` §2/§3.3/§4.1 updated in the same task; `tokio-tungstenite` 0.30.0 approved under AGENTS §4.2.
 - **Phase Gate (Beta Exit):** Full test pass, zero regressions, hardware matrix validated, PRD §8 performance metrics met.
 
 ---
@@ -608,6 +612,7 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 
 - [ ] **15.1 Production Hardening & Locked Distro Release Verification**
   - Lock releases exclusively to native `.deb`, `.rpm`, and `.pkg.tar.zst` (`packaging/nfpm.yaml` + `zvirox/release-workflows`) + `SHA256SUMS` / `.sig` verified via CI clean containers (`ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest`, `archlinux:latest`). AppImage, Flatpak, Flathub, AUR, and VM package tests are permanently excluded.
+  - **Release lockfile gate (2026-12-02):** `release.yml` runs a caller-side `validate-lock` job (`cargo metadata --locked --manifest-path src-tauri/Cargo.toml`) and makes the reusable packaging job depend on it; `ci.yml` runs the same check on main. Added after `v0.1.0-beta.5` failed when a version bump left the root `Cargo.lock` stale.
 - [ ] **15.2 Documentation, Localization & Showcase Assets**
   - Complete user guide, developer FFI docs, and verified per-compositor capability matrices.
   - High-resolution UI showcase media and release announcement for r/unixporn, Hyprland, and Linux creator communities.
@@ -619,7 +624,7 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ [CORE RECORDING & LOCKED LINEAR UI (DONE: Phases 0–7 core + v5.0 Linear UI)]           │
+│ [CORE RECORDING & LOCKED LINEAR UI (DONE: Phases 0–7 core + v6.1 Linear UI)]           │
 │ ──▶ 7.4 HW Perf Gate ─▶ Phase 8 (Starship UDS Runtime & CET) ─▶ Phase 9 (Hybrid MP4)   │
 └──────────────────────────────────────────────────┬─────────────────────────────────────┘
                                                    │

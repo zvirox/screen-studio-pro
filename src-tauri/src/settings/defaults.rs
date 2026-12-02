@@ -1,4 +1,4 @@
-use super::{Audio, Capture, Files, Settings, Shortcuts};
+use super::{Audio, Capture, Files, Remote, Settings, Shortcuts};
 use crate::util::paths;
 
 /* First-run defaults — PRD G3 (record-ready with zero ceremony) + M8 sane
@@ -46,6 +46,10 @@ pub fn default_settings() -> Settings {
             stop: "Super+Shift+S".into(),
         },
         modules: Vec::new(),
+        remote: Remote {
+            enabled: false,
+            port: 8765,
+        },
     }
 }
 
@@ -74,5 +78,10 @@ impl Default for Files {
 impl Default for Shortcuts {
     fn default() -> Self {
         default_settings().shortcuts
+    }
+}
+impl Default for Remote {
+    fn default() -> Self {
+        default_settings().remote
     }
 }

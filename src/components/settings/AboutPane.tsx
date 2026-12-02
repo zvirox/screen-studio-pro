@@ -33,13 +33,13 @@ export default function AboutPane() {
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink-secondary">Version</dt>
             <dd className="text-body-sm text-ink font-mono text-mono-sm">
-              {capabilities?.version?.app ?? tauriConf.version ?? "0.1.0-beta.1"}
+              {capabilities?.version?.app ?? tauriConf.version ?? "0.1.0-beta.5"}
             </dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink">IPC contract</dt>
             <dd className="text-body-sm text-ink text-mono-sm">
-              {capabilities?.version?.ipcContract ?? "1.8.0"}
+              {capabilities?.version?.ipcContract ?? "1.10.0"}
             </dd>
           </div>
           <div className="flex justify-between">
@@ -81,7 +81,7 @@ export default function AboutPane() {
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink">IPC contract</dt>
             <dd className="text-body-sm text-ink text-mono-sm">
-              {capabilities?.version?.ipcContract ?? "1.8.0"}
+              {capabilities?.version?.ipcContract ?? "1.10.0"}
             </dd>
           </div>
         </dl>

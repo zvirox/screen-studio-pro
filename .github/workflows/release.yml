@@ -9,7 +9,19 @@ permissions:
   contents: write
 
 jobs:
+  # Caller-side guard: beta.5 shipped with a bumped Cargo.toml but a stale
+  # root Cargo.lock, so `cargo build --locked` failed in every package job.
+  # Fail the tag push before the reusable release workflow starts.
+  validate-lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Lockfile consistency
+        run: cargo metadata --locked --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
+
   release:
+    needs: validate-lock
     uses: zvirox/release-workflows/.github/workflows/linux-release.yml@v1
     with:
       app_name: ${{ github.event.repository.name }}

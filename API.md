@@ -1,6 +1,10 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.8.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.10.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.10.0 (Phase 14.2, MINOR — additive):** adds a third local surface, the opt-in **loopback-only WebSocket companion bridge** (§8), plus §2.6 settings `remote.enabled` (default `false`) and `remote.port` (1024–65535, default `8765`). UDS (§7) remains the default external surface and its tools/behaviour are unchanged; §8 calls the same tool dispatcher and forwards the same §3 event topics. No Tauri command, event payload, error code or default changed shape. Explicit contract overrule: the former "no WebSocket" wording in the contract-nature paragraph and ARCHITECTURE §2 is replaced by "no HTTP/cloud/WAN listener; optional loopback WebSocket only" (PRD §10.2). The WS trust boundary is the loopback bind: `SO_PEERCRED` is unavailable on AF_INET, so §8 has no uid check (UDS keeps its §7 check).
+
+**v1.9.0 (Phases 12.3–14.1, MINOR — additive):** documentation sync for the surface that already shipped in `v0.1.0-beta.5`. Adds `cmd://autoconfig_recommend` (§2.5) and `cmd://replay_save` (§2.3), plus additive settings fields `capture.audioTracks`, `capture.replayEnabled`, `capture.dualOutput`, `audio.noiseSuppression`, `audio.ducking` and the `modules` registry (§2.6). No command, event, payload field, default or error code changed shape; this bump closes contract drift, it does not add features.
 
 **v1.8.0 (Phase 9.3, MINOR — additive):** adds `recording_add_chapter` (an alias of `recording_flag`), the `recording/split` event, additive `chapterCount` (flag/add-chapter/stop replies), additive `segmentJson` (stop reply, library row projections, library_list/get) and three new `files` settings (`autoSplitEnabled`, `autoSplitDurationMin`, `autoSplitSizeMb`). Native MKV/MP4 chapter tags and auto-split segment files are finalize-time projections of `recordings.chapter_json` / `recordings.segment_json`: the SQLite JSON is the single source of truth. No command, event or payload field was renamed or removed.
 
@@ -33,7 +37,7 @@ SETTINGS SNAPSHOT at start (config-snapshot law) — height cap, fps
 cap, and encoder-x264 options derive from it. The presets list reply
 is additive; no existing payload changed shape.
 
-**Contract nature (read first):** ScreenStudio Pro has **no HTTP server and no network API** — PRD non-goal N6 and ARCHITECTURE §3.3 forbid it. Its API surface is local only: the **Tauri IPC** (_commands_ request/response and _events_ push) for the webview, plus the **Starship UDS JSON-RPC bridge** (§7) for external automation. This file documents both in REST-style conventions so they can be reviewed the same way: every endpoint has a purpose, payload schema, success shape, and every error code a caller may receive.
+**Contract nature (read first):** ScreenStudio Pro has **no HTTP server, no cloud/WAN listener and no outbound API** — PRD non-goal N6 and ARCHITECTURE §3.3 forbid those. Its surfaces are local only: the **Tauri IPC** (_commands_ request/response and _events_ push) for the webview, the **Starship UDS JSON-RPC bridge** (§7) for external automation, and an **opt-in loopback-only WebSocket companion bridge** (§8, Phase 14.2). Both external bridges carry no media bytes and delegate to the one `AppState`; neither is an HTTP API. UDS enforces a same-uid peer check; the WS surface is protected by its loopback bind only (§8). This file documents all three in REST-style conventions so they can be reviewed the same way: every endpoint has a purpose, payload schema, success shape, and every error code a caller may receive.
 
 **Node conventions:** commands are `snake_case`, addressed as `cmd://<name>`; events are `domain/verb`, addressed as `evt://<topic>`. "Auth" below means _Tauri capability allowlist_ (which webview windows may invoke it) — the app has exactly one implicit role: `app` (local user). There is no auth server, no tokens, no roles beyond that.
 
@@ -296,6 +300,13 @@ The lost source handle is retained for `source_release`/Quit cleanup.
 
 > **9.3 auto-split law:** when either Files threshold is crossed, the parent sends `ssp-mux` a `Split` control frame naming the next output path. The child finalizes the open segment and reopens the next with identical stream specs in FIFO order — no frame is dropped and segments are gapless. One logical take stays ONE `recordings` row; ordered segment paths/sizes/durations ride the additive `segment_json` value object. Threshold bounds: duration 1–240 min, size 64–16384 MB, disabled by default (settings.invalid_value outside bounds).
 
+#### `cmd://replay_save`
+
+- **Method:** command · **PRD:** Phase 13.2 (instant replay) · **DB:** — (video-only clip on disk, not a library row) · **Flag:** ⚠ (encode builds only)
+- Body: `{ "dir": "/home/z/Videos/SSP" }`; an empty `dir` falls back to the recordings folder. `dir` is required by the command signature.
+- **200:** a JSON string with the absolute path of a `replay-<rfc3339>.mkv` clip. The buffer is drained on success; an unbuffered request is an error, not an empty file.
+- **Errors:** `disk.write_failed` (nothing buffered yet or mux failed); the muxer's typed `disk.*` / `encoder.*` codes propagate verbatim (§1). No audio: the replay buffer captures video packets only. This clip is **not** inserted into the `recordings` index and emits no `evt://library/updated`.
+
 ### 2.4 Library (read/write over the `recordings` index; pagination & sorting live here)
 
 #### `cmd://library_list`
@@ -400,6 +411,13 @@ Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft del
 }
 ```
 
+#### `cmd://autoconfig_recommend`
+
+- **Method:** command · **PRD:** Phase 12.3 (first-run wizard) · **DB:** — (capability-based, no persisted recommendation) · **Flag:** ✓
+- Body: `{}` → **200:** `{ "encoder": "vaapi", "presetId": "youtube", "reason": "Hardware VAAPI encoder available" }`.
+- The reply is computed from live encoder probes in priority order: VAAPI → NVENC → x264. With no hardware available the recommendation is `{ "encoder": "x264", "presetId": "discord", "reason": "No hardware encoder; using CPU x264 at a lighter target" }`. The wizard applies it through `cmd://settings_set`; no setting is written by this command.
+- **Errors:** none. A `--no-default-features` build (no encode probes) takes the same x264 branch.
+
 ### 2.6 Settings & preferences
 
 #### `cmd://settings_get` / `cmd://settings_set`
@@ -419,6 +437,10 @@ Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft del
 - **11.1 `capture.audioTracks` (additive, default `[]`):** output audio track assignment — `[{ "sourceId": "mic" | "desktop", "trackIndex": 0..N }]`. Empty = the default single pre-mixed stereo track (plan 2.1); distinct `trackIndex` values become separate AAC streams (video is stream 0, audio tracks are 1..=N). Pre-11.1 TOML files load with `[]` (unchanged single-track behaviour).
 - **11.2 `audio.noiseSuppression` (additive, default `true`):** RNNoise voice isolation on the mic (48 kHz, 10 ms frames, <15 ms latency). Off = raw mic. Desktop is never denoised (RNNoise is speech-tuned). Pre-11.2 TOML files load with `true`.
 - **11.3 `audio.ducking` (additive, default `true`):** sidechain ducking (desktop dips ~12 dB under an active mic, 10 ms attack / 200 ms release) + a look-ahead feedback limiter on each track's mix. Pre-11.3 TOML files load with `true`.
+- **13.2 `capture.replayEnabled` (additive, default `false`):** arm the in-memory instant-replay buffer during takes; a clip is only written when `cmd://replay_save` is called. Pre-13.2 TOML files load with `false`.
+- **13.3 `capture.dualOutput` (additive, default `false`):** also produce a 9:16 vertical output alongside the 16:9 primary. Pre-13.3 TOML files load with `false`.
+- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true }]` — each enabled directory is scanned for `*.so` modules by the dynamic loader; entries are optional for older snapshots (JSON-projection law, §5.2).
+- **14.2 top-level `remote` (additive, default `{ "enabled": false, "port": 8765 }`):** `enabled` turns on the loopback-only companion WebSocket server (§8); `port` must be 1024–65535 (`settings.invalid_value` otherwise). A bind failure is logged and never blocks app startup. Older TOML files load the disabled default; no UI toggle exists while the Linear UI is locked (the server is configured via this section).
 - **200:** full merged settings · **Errors:** `settings.invalid_value`, `settings.schema_mismatch`, `disk.path_unwritable` (persist fail)
 
 #### `cmd://prefs_get` / `cmd://prefs_set`
@@ -528,7 +550,7 @@ _(Task 1.4 scope: the recording-session events are live — `recording/started` 
 
 ## 7. Starship Control UDS bridge (local-only)
 
-Phase 8 adds a second local surface for Starship Control. It is **not** an HTTP/WebSocket API and does not replace Tauri IPC: the webview keeps using `cmd://` and `evt://`; the bridge exposes only automation tools.
+Phase 8 adds a second local surface for Starship Control. It is **not** an HTTP API and does not replace Tauri IPC: the webview keeps using `cmd://` and `evt://`; the bridge exposes only automation tools. The optional WebSocket surface is separate and documented in §8; UDS remains the default.
 
 ### Transport and discovery
 
@@ -574,3 +596,37 @@ No raw backend error string crosses UDS. Media bytes never cross UDS; the sideca
 ```
 
 Only observed facts are written: header fields come from `StopOutcome`; markers come from `chapter_json`. Click, window-switch, silence, and voice-activity events are omitted until real producers exist. Sidecar write failure is non-fatal and logged; the media and library row remain authoritative.
+
+---
+
+## 8. Companion WebSocket bridge (local loopback, opt-in)
+
+Phase 14.2 adds an optional second external surface for Stream Deck/mobile-style controllers that cannot open a Unix socket. It is **not** an HTTP API: the only listener is a raw RFC 6455 WebSocket on `127.0.0.1`, bound only when §2.6 `remote.enabled` is true. It calls the SAME tool dispatcher as §7, emits the SAME §3 events, and carries no media bytes. UDS remains the default surface; the WS server is off by default, has no UI toggle while the Linear UI is locked, and exposes no new tool.
+
+### Transport, discovery & peer policy
+
+- Address: `ws://127.0.0.1:<remote.port>` — loopback only. Binding to any other address is not supported; LAN/WAN access requires an external tunnel and is out of scope. No TLS (traffic never leaves the loopback interface), no CORS/origin allowlist, no HTTP routes beyond the WS upgrade handshake.
+- Peer: **no uid check is possible on AF_INET** — `SO_PEERCRED` reports no credentials for TCP. The trust boundary is the loopback bind: any local process can connect to the port, so on a multi-user host the OS firewall/user session isolation is the operator's responsibility. UDS (§7) keeps its same-uid check.
+- Port: §2.6 `remote.port` (1024–65535, default `8765`). A bind failure is logged via `tracing` and leaves the app fully functional; no `recording/error` event is emitted for a control-surface failure.
+- Frames: JSON **text** only, max 64 KiB inbound; at most 32 calls per batch. Binary frames are rejected with `ipc.bad_state`. The server stops on clean app exit.
+
+### Client → server frames
+
+| `type`        | Shape                                                                    | Purpose                                                  |
+| ------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- |
+| `tools/list`  | `{ "type": "tools/list", "id": 1 }`                                      | Same six §7 tools and their parameter schemas            |
+| `tools/call`  | `{ "type": "tools/call", "id": 2, "name": "…", "params": {} }`           | Invoke one §7 tool; result shape is identical to §7      |
+| `batch`       | `{ "type": "batch", "id": 3, "calls": [{ "name": "…", "params": {} }] }` | Ordered multi-call macro (see atomicity law below)       |
+| `subscribe`   | `{ "type": "subscribe", "id": 4, "topics": ["recording/tick"] }`         | Subscribe this connection to a subset of §3 event topics |
+| `unsubscribe` | `{ "type": "unsubscribe", "id": 5, "topics": ["recording/tick"] }`       | Stop forwarding those topics; `topics: []` clears all    |
+
+### Server → client frames
+
+- `{ "type": "result", "id": 1, "result": <§7 tool result> }` — success.
+- `{ "type": "error", "id": 1, "error": <§1 error shape> }` — failure. `ipc.unknown_command` for an unknown tool/type, `ipc.bad_state` for a malformed frame, binary frame or too-large batch. Raw backend strings never cross the socket.
+- `{ "type": "batch_result", "id": 3, "results": [{ "ok": true, "result": … }, { "ok": false, "error": <§1>, "stoppedAt": 1 }] }` — one entry per executed call; `stoppedAt` marks the first failure.
+- `{ "type": "event", "topic": "recording/tick", "payload": <§3 payload> }` — only for subscribed topics; the §3 payload and rate law are unchanged. No media bytes or preview frames are ever forwarded.
+
+**Atomicity law (honest scope):** a batch executes its calls in listed order on one dispatch path with no interleaving from other external requests, and returns one reply. It is **not** a transaction: a failed call stops the batch at `stoppedAt`, earlier side effects (e.g. an already-started take) are NOT rolled back. Controllers must not rely on all-or-nothing recording state changes.
+
+**Example macro** (the stale `unmute` example in PLAN is replaced): `batch` with `ssp.capture.status` → `ssp.capture.flag` (`label: "intro"`) → `ssp.capture.start_recording`, which yields one `batch_result`. Raw device ids, audio buffers and encoder settings are never accepted over either external bridge — the §2.6 config-snapshot law still governs takes.

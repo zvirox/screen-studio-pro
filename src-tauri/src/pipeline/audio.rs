@@ -595,6 +595,9 @@ mod mix_tests {
         }
     }
 
+    // `devices_collide` is encode-gated (it feeds the encode-only mixer);
+    // count-only builds omit both the function and this test.
+    #[cfg(feature = "encode")]
     #[test]
     fn same_node_is_a_collision() {
         assert!(devices_collide(&Some("n1".into()), &Some("n1".into())));

@@ -86,6 +86,7 @@ pub async fn run(
         } else if quit {
             state.exit_allowed.store(true, Ordering::Release);
             crate::starship_bridge::shutdown(&app);
+            crate::remote::shutdown(&app);
             app.exit(0);
         }
         result

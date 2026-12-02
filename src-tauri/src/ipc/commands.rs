@@ -19,7 +19,7 @@ API.md §2 minus the prefix. */
 
 /// The pinned IPC contract version — API §5.1: versioned as a whole; the
 /// webview carries the same constant in `types/ipc.ts` and gates boot on it.
-pub const IPC_CONTRACT_VERSION: &str = "1.8.0";
+pub const IPC_CONTRACT_VERSION: &str = "1.10.0";
 
 /// `cmd://ipc_hello` — minimal handshake returning the contract version.
 #[derive(Debug, Clone, Serialize)]
@@ -213,7 +213,7 @@ pub fn autoconfig_recommend() -> AutoConfigRecommendation {
     }
 }
 
-/* ---------- replay_save (API §2.6, 13.2) ---------- */
+/* ---------- replay_save (API §2.3, 13.2) ---------- */
 
 /// `cmd://replay_save` — drain the instant-replay buffer and mux a video-only
 /// highlight clip into `dir`; returns the clip path.
@@ -1083,7 +1083,7 @@ mod tests {
     #[test]
     fn hello_carries_the_pinned_contract() {
         let v = serde_json::to_value(ipc_hello()).unwrap();
-        assert_eq!(v["ipcContract"], "1.8.0");
+        assert_eq!(v["ipcContract"], IPC_CONTRACT_VERSION);
     }
 
     #[test]
@@ -1096,7 +1096,7 @@ mod tests {
             .map(|e| e["backend"].as_str().unwrap())
             .collect();
         assert_eq!(backends, ["nvenc", "vaapi", "x264"]);
-        assert_eq!(v["version"]["ipcContract"], "1.8.0");
+        assert_eq!(v["version"]["ipcContract"], IPC_CONTRACT_VERSION);
         assert_eq!(v["version"]["app"], env!("CARGO_PKG_VERSION"));
         assert!(v["portal"]["compositor"].is_string());
         assert!(v["encoders"][0]["isHardware"].is_boolean());
