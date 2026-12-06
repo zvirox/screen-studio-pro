@@ -4,6 +4,8 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-06
+
 ### Added
 
 - **Phase 14.1 — dynamic-module properties UI:** new **Modules** settings section (DESIGN v6.2, additive 8th rail item) renders each enabled module directory's parameters as the shared `--primary` range slider (Float/Int) or flat `Switch` (Bool). New commands `cmd://modules_list` and `cmd://module_params_set` (API **1.11.0**, additive) read and persist overrides into the new `modules[].params` map (`name → number | bool`, default `{}`); values snapshot at take start. No new control style, color, or dependency; palette/geometry lock unchanged.

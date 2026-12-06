@@ -1,6 +1,6 @@
 # PRD — ScreenStudio Pro
 
-**Status:** Beta v0.1 (`0.1.0-beta.5` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-02
+**Status:** Beta v0.1 (`0.1.0-beta.6` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-02
 
 ---
 
@@ -275,7 +275,7 @@ Development and release progression follow three strict lifecycle tiers:
 ### 10.1 Alpha Foundation (Phases 0 – 9)
 
 - **Focus:** Vertical recording foundation, Wayland portal capture (`ashpd`), lock-free SPSC frame ring, x264 software encoder, floating HUD window, Camera PiP, Library with thumbnails, **final locked Linear UI (`DESIGN.md v6.1`)**, Starship Control UDS bridge runtime wiring (Phase 8), and container crash-resilience with native hybrid MP4 (`hybrid_mp4`) and isolated subprocess muxing (`ssp-mux`) (Phase 9).
-- **Current App Version:** `0.1.0-beta.5` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
+- **Current App Version:** `0.1.0-beta.6` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
 - **Exit Criteria:** Zero corrupted recordings under force-kill stress testing; automated release artifacts (exclusively `.deb`, `.rpm`, `.pkg.tar.zst` via `nfpm`, plus `SHA256SUMS`) pass clean-container CI smoke tests.
 
 ### 10.2 Strict Beta Releases (Phases 10 – 14)

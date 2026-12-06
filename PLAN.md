@@ -376,13 +376,13 @@ optional — measured band levels are the agreed accept signal.
 - **Distribution:** General Availability exclusively via GitHub Releases shipping `.deb`, `.rpm`, and `.pkg.tar.zst` native packages (`nfpm`) + `SHA256SUMS` (+ `.sig`). Flathub, Flatpak, AppImage, tarballs, and AUR are permanently retired.
 - **Quality Gates:** 100% green CI test suites (Rust + Frontend), zero known crash bugs, full accessibility (WCAG 2.2 AA conformance), complete documentation, and fresh high-resolution video/screenshot showcases.
 
-## Current status & remaining work register (2026-12-02; refreshed after `v0.1.0-beta.5`)
+## Current status & remaining work register (2026-12-06; refreshed after `v0.1.0-beta.6`)
 
-**Baseline:** `v0.1.0-beta.5` plus the locked Linear UI v6.2 (`DESIGN.md` v6.2; v6.1 was the prior locked palette, v6.2 adds the 14.1 Modules settings section with no palette/geometry change). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
+**Baseline:** `v0.1.0-beta.6` plus the locked Linear UI v6.2 (`DESIGN.md` v6.2; v6.1 was the prior locked palette, v6.2 adds the 14.1 Modules settings section with no palette/geometry change). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
 
 **Governing rule:** every item starts only after its governing contract files (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`) are updated in the same task and the user green-lights that task. No UI style redesign is permitted while the locked `DESIGN.md` v6.2 is in force. No new dependency is added without AGENTS §4.2 approval.
 
-**Version note:** the `v0.9.x-beta.*` milestone tags in the phase sections below are the original planning names; the tags actually published are `v0.1.0-beta.2` … `v0.1.0-beta.5`.
+**Version note:** the `v0.9.x-beta.*` milestone tags in the phase sections below are the original planning names; the tags actually published are `v0.1.0-beta.2` … `v0.1.0-beta.6`.
 
 ### Alpha closer gates (Phases 7.4–9)
 
