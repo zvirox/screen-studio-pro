@@ -278,6 +278,7 @@ impl SettingsStore {
     /// its own command rather than riding `settings_set`. A `dir` that is not
     /// in the registry is a typed `settings.invalid_value` (the properties UI
     /// only writes to listed dirs). Returns the full merged settings.
+    #[cfg(feature = "encode")]
     pub fn set_module_params(
         &mut self,
         dir: &str,
@@ -549,6 +550,7 @@ mod tests {
 
     /* ---- 2.1: audio_set_channel ---- */
 
+    #[cfg(feature = "encode")]
     #[test]
     fn set_module_params_merges_overrides_and_persists() {
         let tmp = tempfile::tempdir().unwrap();
