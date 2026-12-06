@@ -42,11 +42,17 @@ pub struct Remote {
 }
 
 /// 14.1: one dynamic-module source directory (settings `[modules]]`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModuleEntry {
     pub dir: String,
     pub enabled: bool,
+    /// 14.1: persisted dynamic-property overrides for this directory's
+    /// modules (param name → number | bool). Additive: older TOML snapshots
+    /// load with an empty map (JSON-projection law, API §5.2), and the
+    /// properties UI seeds each control from the module default when absent.
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -264,6 +270,37 @@ impl SettingsStore {
 
     pub fn get(&self) -> &Settings {
         &self.cache
+    }
+
+    /// 14.1 `module_params_set`: merge dynamic-property overrides onto the
+    /// matching `[modules]` entry (matched by `dir`), re-validate, persist.
+    /// `modules` is a top-level registry, not a settings section, so it has
+    /// its own command rather than riding `settings_set`. A `dir` that is not
+    /// in the registry is a typed `settings.invalid_value` (the properties UI
+    /// only writes to listed dirs). Returns the full merged settings.
+    pub fn set_module_params(
+        &mut self,
+        dir: &str,
+        params: &std::collections::BTreeMap<String, Value>,
+    ) -> Result<Value, CoreError> {
+        let entry = self
+            .cache
+            .modules
+            .iter_mut()
+            .find(|e| e.dir == dir)
+            .ok_or_else(|| {
+                CoreError::settings(
+                    "settings.invalid_value",
+                    false,
+                    "That module directory is not in the registry.",
+                )
+            })?;
+        for (name, value) in params {
+            entry.params.insert(name.clone(), value.clone());
+        }
+        validate(&self.cache)?;
+        self.persist()?;
+        Ok(serde_json::to_value(&self.cache).expect("Settings is plain JSON data"))
     }
 
     /// Boot fallback when the TOML can't be read or parsed (lib.rs setup):
@@ -511,6 +548,36 @@ mod tests {
     }
 
     /* ---- 2.1: audio_set_channel ---- */
+
+    #[test]
+    fn set_module_params_merges_overrides_and_persists() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Seed a registry entry directly in the cache, then persist via the
+        // dedicated command path (modules is not a settings section).
+        let mut s = store(tmp.path());
+        s.cache.modules = vec![ModuleEntry {
+            dir: "/plugins".into(),
+            enabled: true,
+            params: Default::default(),
+        }];
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("gain".to_string(), serde_json::json!(0.5));
+        let merged = s.set_module_params("/plugins", &params).unwrap();
+        assert_eq!(merged["modules"][0]["params"]["gain"], 0.5);
+        // Persisted: a fresh load sees the override.
+        let reloaded = store(tmp.path());
+        assert_eq!(
+            reloaded.get().modules[0].params.get("gain"),
+            Some(&serde_json::json!(0.5))
+        );
+        // Unknown dir is a typed invalid_value.
+        assert_eq!(
+            s.set_module_params("/missing", &Default::default())
+                .unwrap_err()
+                .code(),
+            "settings.invalid_value"
+        );
+    }
 
     #[test]
     fn pre_21_settings_files_still_load() {

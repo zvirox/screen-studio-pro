@@ -26,6 +26,8 @@ function setCaptureSettings(capture: Partial<CaptureSettings>) {
       filesLoading: false,
       shortcuts: null,
       shortcutsLoading: false,
+      modules: [],
+      modulesLoading: false,
     },
   });
 }

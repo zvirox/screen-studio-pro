@@ -3,26 +3,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsView from "./SettingsView";
 import { useSspStore } from "../../lib/store";
 
-/* DESIGN.md v2.0 §6.4 / §6.0 — Settings shell law: a real 200px rail with
-   all seven sections, one content scroll owner, no nested <main>, and the
+/* DESIGN.md v6.2 §4.3 / §6.0 — Settings shell law: a real 200px rail with
+   all eight sections, one content scroll owner, no nested <main>, and the
    compact rail declared as a horizontal scroller. */
 
-describe("SettingsView shell (§6.4 / §6.0)", () => {
+describe("SettingsView shell (§4.3 / §6.0)", () => {
   beforeEach(() => {
     useSspStore.setState({
       view: "settings",
       loadCaptureSettings: vi.fn().mockResolvedValue(undefined),
       loadFilesSettings: vi.fn().mockResolvedValue(undefined),
       loadShortcutsSettings: vi.fn().mockResolvedValue(undefined),
+      loadModules: vi.fn().mockResolvedValue(undefined),
       loadFirstRunCompleted: vi.fn().mockResolvedValue(undefined),
     });
   });
 
-  it("renders all seven sections with First Run first and Camera active", () => {
+  it("renders all eight sections with First Run first and Camera active", () => {
     render(<SettingsView />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(7);
+    expect(tabs).toHaveLength(8);
     expect(tabs[0]).toHaveTextContent("First Run");
+    expect(screen.getByRole("tab", { name: "Modules" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Camera" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("heading", { name: "Camera" })).toBeInTheDocument();
   });

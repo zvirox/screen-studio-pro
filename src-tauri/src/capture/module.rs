@@ -298,6 +298,7 @@ mod tests {
         let entries = vec![crate::settings::ModuleEntry {
             dir: "/nonexistent".into(),
             enabled: false,
+            params: Default::default(),
         }];
         assert!(load_enabled(&entries).is_empty());
     }

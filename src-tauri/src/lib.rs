@@ -115,6 +115,8 @@ pub fn run() {
         ipc::commands::replay_save,
         ipc::commands::settings_get,
         ipc::commands::settings_set,
+        ipc::commands::modules_list,
+        ipc::commands::module_params_set,
         ipc::commands::shortcuts_apply,
         ipc::commands::prefs_get,
         ipc::commands::prefs_set,

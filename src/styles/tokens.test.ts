@@ -123,9 +123,9 @@ describe("Feature 1: Linear Design Tokens & Surface System (Tier 1)", () => {
     ).toBe(true);
   });
 
-  it("F1-T1-06: carries DESIGN.md v6.1 provenance and self-hosted Inter font face", () => {
-    expect(css).toMatch(/\/\*\s*DESIGN\.md v6\.1\s*\*\//);
-    expect(css).toContain("Provenance: DESIGN.md v6.1");
+  it("F1-T1-06: carries DESIGN.md v6.2 provenance and self-hosted Inter font face", () => {
+    expect(css).toMatch(/\/\*\s*DESIGN\.md v6\.2\s*\*\//);
+    expect(css).toContain("Provenance: DESIGN.md v6.2");
     expect(css).toContain('font-family: "Inter";');
     expect(css).toContain("--font-sans: \"Inter\", system-ui, -apple-system, sans-serif;");
   });

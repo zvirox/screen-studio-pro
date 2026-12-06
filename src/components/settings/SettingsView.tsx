@@ -7,6 +7,7 @@ import {
   Keyboard,
   Info,
   AlertTriangle,
+  Puzzle,
 } from "lucide-react";
 import { useSspStore } from "../../lib/store";
 import CameraPane from "./CameraPane";
@@ -14,6 +15,7 @@ import CapturePane from "./CapturePane";
 import AudioPane from "./AudioPane";
 import FilesPane from "./FilesPane";
 import ShortcutsPane from "./ShortcutsPane";
+import ModulesPane from "./ModulesPane";
 import AboutPane from "./AboutPane";
 import FirstRunPane from "./FirstRunPane";
 
@@ -34,6 +36,7 @@ const RAIL_ITEMS: Array<{
   { id: "audio", label: "Audio", icon: Mic },
   { id: "camera", label: "Camera", icon: Video },
   { id: "files", label: "Files", icon: FileText },
+  { id: "modules", label: "Modules", icon: Puzzle },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "about", label: "About", icon: Info },
 ];
@@ -43,6 +46,7 @@ const PANES: Record<string, React.ComponentType> = {
   audio: AudioPane,
   camera: CameraPane,
   files: FilesPane,
+  modules: ModulesPane,
   shortcuts: ShortcutsPane,
   about: AboutPane,
   firstRun: FirstRunPane,
@@ -62,6 +66,7 @@ export default function SettingsView() {
   const loadCaptureSettings = useSspStore((s) => s.loadCaptureSettings);
   const loadFilesSettings = useSspStore((s) => s.loadFilesSettings);
   const loadShortcutsSettings = useSspStore((s) => s.loadShortcutsSettings);
+  const loadModules = useSspStore((s) => s.loadModules);
   const loadFirstRunCompleted = useSspStore((s) => s.loadFirstRunCompleted);
   const [activeTab, setActiveTab] = useState("camera");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -78,6 +83,9 @@ export default function SettingsView() {
       case "shortcuts":
         void loadShortcutsSettings();
         break;
+      case "modules":
+        void loadModules();
+        break;
       case "firstRun":
         void loadFirstRunCompleted();
         break;
@@ -87,6 +95,7 @@ export default function SettingsView() {
     loadCaptureSettings,
     loadFilesSettings,
     loadShortcutsSettings,
+    loadModules,
     loadFirstRunCompleted,
   ]);
 

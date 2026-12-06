@@ -1,4 +1,4 @@
-/* Contract mirror of API.md v1.10.1 — the webview half of ARCHITECTURE §2's
+/* Contract mirror of API.md v1.11.0 — the webview half of ARCHITECTURE §2's
    `types/ipc.ts` ↔ `src-tauri/ipc/` pairing (TESTING §1 P1: #1 breakage risk).
    JSON-projection law (API §5.2): Rust truth is a superset — consumers must
    tolerate unknown/additional fields; this file pins the webview's subset.
@@ -6,7 +6,7 @@
 
    `ipcContract` pins the whole contract (API §5.1); the Rust twin is
    `ipc/commands.rs::IPC_CONTRACT_VERSION`. Bump both, and API.md, together. */
-export const IPC_CONTRACT_VERSION = "1.10.1";
+export const IPC_CONTRACT_VERSION = "1.11.0";
 
 /* ---------- §1 Standard Error Format ---------- */
 
@@ -180,6 +180,25 @@ export interface RemoteSettings {
 export interface ModuleEntry {
   dir: string;
   enabled: boolean;
+  /** 14.1: persisted dynamic-property overrides (param name → number | bool). */
+  params?: Record<string, number | boolean>;
+}
+
+/** 14.1: one dynamic property of a loaded module (Rust `ModuleParamView`). */
+export interface ModuleParamView {
+  name: string;
+  kind: "float" | "int" | "bool";
+  min: number;
+  max: number;
+  default: number;
+  value: number | boolean;
+}
+
+/** 14.1: one enabled module directory with its resolved params (Rust `ModuleView`). */
+export interface ModuleView {
+  dir: string;
+  enabled: boolean;
+  params: ModuleParamView[];
 }
 
 /** Partial-merge payload for settings_set — any subset of sections. */

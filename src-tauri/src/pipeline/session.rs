@@ -2619,6 +2619,7 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
         handle.force_modules(vec![crate::settings::ModuleEntry {
             dir: module_dir.path().display().to_string(),
             enabled: true,
+            params: Default::default(),
         }]);
         let bus = Arc::new(FrameBus::new(8));
         let dir = tempfile::tempdir().expect("tmp dir");

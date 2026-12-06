@@ -1,6 +1,8 @@
 # DESIGN.md — ScreenStudio Pro Design System
 
-**Version:** 6.1 · **Date:** 2026-11-26 · **Status:** **FINAL & LOCKED**
+**Version:** 6.2 · **Date:** 2026-12-06 · **Status:** **FINAL & LOCKED**
+
+**v6.2 (additive, 2026-12-06):** adds the **Modules** settings section (14.1 dynamic-module properties) as an 8th rail item. It reuses the existing `--primary` range slider and flat `Switch` with no new control style, color, geometry, or motion — the palette/token/geometry lock of v6.1 is unchanged. Approved as the §6 design-change exception for the 14.1 properties UI.
 
 **Authority:** PRD.md (product scope) → PRODUCT.md (brand feel) → **this file (visual law)**  
 **Lock Rule:** The **Unified Linear-Style Design System** is finalized and locked to the palette and token exceptions in this version. Layout, typography, component geometry, and interactions remain unchanged. No frosted glass, translucent surfaces, pill buttons, extra shadows, or macOS traffic lights are permitted. Automated enforcement runs on every check via `npm run check:linear` (`scripts/check-linear.mjs`).
@@ -142,7 +144,7 @@ Both typefaces are self-hosted `.woff2` files in `src/fonts/` (SIL OFL 1.1; netw
 
 ### 4.3 Library, Settings, Modals & Floating HUDs
 - **Library (`LibraryGrid.tsx`):** Search bar, sort bar, responsive card grid (`8px` cards), theme-aware thumbnail duration chips (`4px`), keyboard-accessible quick actions, right-slide `RecordingDrawer` (`420px`) & `DeleteConfirm` (`480px`) over the themed `--scrim` token.
-- **Settings (`SettingsView.tsx`):** `208px` (`min-[720px]:w-52`) left section rail (horizontal scrollable tab bar on compact `<720px`) + centered `560px` reading pane across 7 sections (`First Run`, `Capture`, `Audio`, `Camera`, `Files`, `Shortcuts`, `About` reading `tauri.conf.json` version dynamically).
+- **Settings (`SettingsView.tsx`):** `208px` (`min-[720px]:w-52`) left section rail (horizontal scrollable tab bar on compact `<720px`) + centered `560px` reading pane across 8 sections (`First Run`, `Capture`, `Audio`, `Camera`, `Files`, `Modules`, `Shortcuts`, `About` reading `tauri.conf.json` version dynamically). The **Modules** pane (14.1) lists each enabled dynamic-module directory with its parameters as the shared Linear controls — Float/Int → a `--primary` range slider, Bool → the flat `Switch` — reusing existing components/tokens (no new control style, no new color).
 - **Floating HUD (`HudBar.tsx`) & Camera PiP (`CameraPip.tsx`):** The native HUD window backing remains transparent; the HUD bar itself is solid `--bg-surface` with `--border-strong`, live pulse dot, `tabular-nums` timer, Pause/Stop/Flag buttons. `CameraPip` supports optional `circle` or `rounded` frame mask and switches to a `2px` `--rec-red` border while recording.
 
 ---

@@ -23,6 +23,8 @@ function setFilesSettings(files: FilesSettings) {
       filesLoading: false,
       shortcuts: null,
       shortcutsLoading: false,
+      modules: [],
+      modulesLoading: false,
     },
   });
 }

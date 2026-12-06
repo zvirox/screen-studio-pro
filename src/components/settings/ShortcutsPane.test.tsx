@@ -21,6 +21,8 @@ function setShortcutsSettings(shortcuts: { quickRecord: string; pause: string; s
       filesLoading: false,
       shortcuts,
       shortcutsLoading: false,
+      modules: [],
+      modulesLoading: false,
     },
   });
 }

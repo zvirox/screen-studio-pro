@@ -11,6 +11,7 @@ import {
   type Chapter,
   type Hello,
   type IpcError,
+  type ModuleView,
   type PrefEntry,
   type PrefValue,
   type PrefsGetReply,
@@ -105,6 +106,22 @@ export function settingsGet<S extends SettingsSection>(section: S): Promise<Sett
     full merged settings (API §2.6). */
 export function settingsSet(patch: SettingsPatch): Promise<Settings> {
   return call<Settings>("settings_set", { patch });
+}
+
+/** `cmd://modules_list` — dynamic-module properties for the settings UI
+    (API §2.6, 14.1). */
+export function modulesList(): Promise<ModuleView[]> {
+  return call<ModuleView[]>("modules_list");
+}
+
+/** `cmd://module_params_set` — persist dynamic-property overrides for one
+    registered module directory; resolves with the full merged settings
+    (API §2.6, 14.1). */
+export function moduleParamsSet(
+  dir: string,
+  params: Record<string, number | boolean>,
+): Promise<Settings> {
+  return call<Settings>("module_params_set", { dir, params });
 }
 
 /** `cmd://prefs_get` — one key, or all keys with an empty key (API §2.6). */

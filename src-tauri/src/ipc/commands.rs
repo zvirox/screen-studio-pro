@@ -19,7 +19,7 @@ API.md §2 minus the prefix. */
 
 /// The pinned IPC contract version — API §5.1: versioned as a whole; the
 /// webview carries the same constant in `types/ipc.ts` and gates boot on it.
-pub const IPC_CONTRACT_VERSION: &str = "1.10.1";
+pub const IPC_CONTRACT_VERSION: &str = "1.11.0";
 
 /// `cmd://ipc_hello` — minimal handshake returning the contract version.
 #[derive(Debug, Clone, Serialize)]
@@ -305,6 +305,110 @@ pub fn settings_set(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     store.apply_patch(&patch).map_err(|err| err.to_ipc())
+}
+
+/// `cmd://modules_list` — dynamic-module properties for the settings UI
+/// (API §2.6, 14.1). Loads each ENABLED registry directory, reads every
+/// module's `ParamSpec` descriptors, and seeds each value from the persisted
+/// `[modules].params` override (falling back to the module default). Load
+/// failures are non-fatal: a bad module is skipped, never an error reply.
+#[cfg(feature = "encode")]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleParamView {
+    name: String,
+    /// `"float" | "int" | "bool"` — the frontend maps this to a control.
+    kind: &'static str,
+    min: f32,
+    max: f32,
+    default: f32,
+    value: Value,
+}
+
+#[cfg(feature = "encode")]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleView {
+    dir: String,
+    enabled: bool,
+    params: Vec<ModuleParamView>,
+}
+
+#[cfg(feature = "encode")]
+#[tauri::command]
+pub fn modules_list(store: State<'_, Mutex<SettingsStore>>) -> Result<Value, IpcError> {
+    let store = store
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    modules_view(store.get()).map_err(|err| err.to_ipc())
+}
+
+/// Pure builder for [`modules_list`] (split out so it is unit-testable without
+/// a Tauri `State`). Loads each enabled registry directory and seeds values
+/// from the persisted overrides.
+#[cfg(feature = "encode")]
+pub(crate) fn modules_view(settings: &crate::settings::Settings) -> Result<Value, CoreError> {
+    let mut out: Vec<ModuleView> = Vec::new();
+    for entry in settings.modules.iter().filter(|e| e.enabled) {
+        let mut params: Vec<ModuleParamView> = Vec::new();
+        for handle in crate::capture::module::load_dir(std::path::Path::new(&entry.dir)) {
+            for spec in handle.params() {
+                let kind = match spec.kind {
+                    crate::capture::module::ParamKind::Int => "int",
+                    crate::capture::module::ParamKind::Bool => "bool",
+                    crate::capture::module::ParamKind::Float => "float",
+                };
+                let value = entry
+                    .params
+                    .get(&spec.name)
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!(spec.default));
+                params.push(ModuleParamView {
+                    name: spec.name,
+                    kind,
+                    min: spec.min,
+                    max: spec.max,
+                    default: spec.default,
+                    value,
+                });
+            }
+        }
+        out.push(ModuleView {
+            dir: entry.dir.clone(),
+            enabled: entry.enabled,
+            params,
+        });
+    }
+    serde_json::to_value(out).map_err(|err| {
+        CoreError::settings("settings.schema_mismatch", false, format!("modules: {err}"))
+    })
+}
+
+/// `cmd://module_params_set` — persist dynamic-property overrides for one
+/// registered module directory (API §2.6, 14.1). Body `{ dir, params }`;
+/// returns the full merged settings. `modules` is a top-level registry, not a
+/// settings section, so it has its own command (see `settings_set`).
+#[cfg(feature = "encode")]
+#[tauri::command]
+pub fn module_params_set(
+    dir: String,
+    params: Value,
+    store: State<'_, Mutex<SettingsStore>>,
+) -> Result<Value, IpcError> {
+    let map: std::collections::BTreeMap<String, Value> =
+        serde_json::from_value(params).map_err(|_| {
+            CoreError::settings(
+                "settings.invalid_value",
+                false,
+                "params must be an object of name → number | bool.",
+            )
+        })?;
+    let mut store = store
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    store
+        .set_module_params(&dir, &map)
+        .map_err(|err| err.to_ipc())
 }
 
 /// `cmd://prefs_get` — one key, or all with an empty key (API §2.6).
@@ -1100,6 +1204,34 @@ mod tests {
         assert_eq!(v["version"]["app"], env!("CARGO_PKG_VERSION"));
         assert!(v["portal"]["compositor"].is_string());
         assert!(v["encoders"][0]["isHardware"].is_boolean());
+    }
+
+    #[cfg(feature = "encode")]
+    #[test]
+    fn modules_view_lists_enabled_dirs_and_seeds_values() {
+        let mut settings = crate::settings::default_settings();
+        // A missing directory loads no modules but still lists the entry.
+        settings.modules = vec![crate::settings::ModuleEntry {
+            dir: "/nonexistent/libsspmod_x.so".into(),
+            enabled: true,
+            params: Default::default(),
+        }];
+        let v = modules_view(&settings).expect("modules view");
+        let arr = v.as_array().expect("array");
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["dir"], "/nonexistent/libsspmod_x.so");
+        assert_eq!(arr[0]["enabled"], true);
+        assert!(arr[0]["params"].as_array().unwrap().is_empty());
+
+        // A disabled entry is omitted entirely.
+        settings.modules[0].enabled = false;
+        assert!(
+            modules_view(&settings)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[cfg(feature = "encode")]

@@ -1,6 +1,8 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.10.1 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.11.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.11.0 (Phase 14.1 properties UI, MINOR — additive):** adds `cmd://modules_list` (§2.6) and `cmd://module_params_set` (§2.6) so the settings UI can read and persist dynamic-module parameters, plus the additive `modules[].params` map (`name → number | bool`, default `{}`). `modules` is a top-level registry, not a settings section, so it has its own commands rather than riding `settings_get/set`. No command, event, payload field, default or error code changed shape; older snapshots load `params` as `{}` (JSON-projection law, §5.2).
 
 **v1.10.1 (Phase 14.1 routing clarification, PATCH):** documents the already-contracted `modules` registry behavior now that source routing is live: enabled directories are loaded once per take and each successfully loaded module processes system-memory or DMA-BUF-backed frames in place on the recording worker before encoding. A load/process failure is logged and does not fail the take; a process failure disables that module for the remaining take. No command, event, payload field, default or error code changed shape.
 
@@ -441,9 +443,16 @@ Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft del
 - **11.3 `audio.ducking` (additive, default `true`):** sidechain ducking (desktop dips ~12 dB under an active mic, 10 ms attack / 200 ms release) + a look-ahead feedback limiter on each track's mix. Pre-11.3 TOML files load with `true`.
 - **13.2 `capture.replayEnabled` (additive, default `false`):** arm the in-memory instant-replay buffer during takes; a clip is only written when `cmd://replay_save` is called. Pre-13.2 TOML files load with `false`.
 - **13.3 `capture.dualOutput` (additive, default `false`):** also produce a 9:16 vertical output alongside the 16:9 primary. Pre-13.3 TOML files load with `false`.
-- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true }]` — each enabled directory is scanned once per take for `*.so` modules by the dynamic loader. Loaded modules run in registry order before the video encoder on system-memory or DMA-BUF-backed frames; failures are logged and never fail the recording, and a process failure disables that module for the rest of that take. Entries are optional for older snapshots (JSON-projection law, §5.2).
+- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true, "params": { "gain": 1.0 } }]` — each enabled directory is scanned once per take for `*.so` modules by the dynamic loader. Loaded modules run in registry order before the video encoder on system-memory or DMA-BUF-backed frames; failures are logged and never fail the recording, and a process failure disables that module for the rest of that take. `params` (additive, default `{}`) holds persisted dynamic-property overrides (`name` → number | bool); the properties UI seeds each control from the module default when a name is absent. `modules` is a top-level registry, not a settings section — it is read/written via `cmd://modules_list` / `cmd://module_params_set`, not `settings_get/set`. Entries are optional for older snapshots (JSON-projection law, §5.2).
 - **14.2 top-level `remote` (additive, default `{ "enabled": false, "port": 8765 }`):** `enabled` turns on the loopback-only companion WebSocket server (§8); `port` must be 1024–65535 (`settings.invalid_value` otherwise). A bind failure is logged and never blocks app startup. Older TOML files load the disabled default; no UI toggle exists while the Linear UI is locked (the server is configured via this section).
 - **200:** full merged settings · **Errors:** `settings.invalid_value`, `settings.schema_mismatch`, `disk.path_unwritable` (persist fail)
+
+#### `cmd://modules_list` / `cmd://module_params_set`
+
+- **Method:** command · **PRD:** 14.1 dynamic-module properties (Modules settings section) · **DB:** — (persisted in TOML `[modules].params`, not DB) · **Flag:** ✓
+- `modules_list` → **200:** `[{ "dir": "/path/to/plugins", "enabled": true, "params": [{ "name": "gain", "kind": "float", "min": 0, "max": 2, "default": 1, "value": 1 }] }]` — one entry per ENABLED registry directory; `kind` is `"float" | "int" | "bool"`; `value` is the persisted override or the module default. A directory that loads no modules still lists with an empty `params`. Load failures are non-fatal (bad modules skipped).
+- `module_params_set` body: `{ "dir": "/path/to/plugins", "params": { "gain": 1.5 } }` → **200:** full merged settings. `dir` must be a registered directory (`settings.invalid_value` otherwise); `params` must be an object of `name → number | bool`.
+- **Errors:** `settings.invalid_value` (unknown dir / non-object params), `settings.schema_mismatch`
 
 #### `cmd://prefs_get` / `cmd://prefs_set`
 

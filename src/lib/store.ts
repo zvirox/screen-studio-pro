@@ -18,6 +18,8 @@ import {
   settingsGet,
   replaySave,
   settingsSet,
+  modulesList,
+  moduleParamsSet,
   sourceSelect,
   sourceRegionSet,
   sourceRegionClear,
@@ -31,6 +33,7 @@ import type {
   CaptureSettings,
   FilesSettings,
   IpcError,
+  ModuleView,
   Preset,
   PresetId,
   RecordingFinishedEvt,
@@ -230,6 +233,9 @@ export const INITIAL_CAMERA: CameraSlice = {
   filesLoading: boolean;
   shortcuts: ShortcutsSettings | null;
   shortcutsLoading: boolean;
+  /** 14.1: dynamic-module properties (modules_list) for the Modules pane. */
+  modules: ModuleView[];
+  modulesLoading: boolean;
 }
 
 export const INITIAL_SETTINGS: SettingsSlice = {
@@ -239,6 +245,8 @@ export const INITIAL_SETTINGS: SettingsSlice = {
   filesLoading: false,
   shortcuts: null,
   shortcutsLoading: false,
+  modules: [],
+  modulesLoading: false,
 };
 
 /* ---------- ui_prefs projection (§6.6 / API §2.6, DATABASE §2.2) ---------- */
@@ -378,6 +386,10 @@ interface SspState {
   /* Shortcuts settings (§6.1 / API §2.6 shortcuts section). */
   loadShortcutsSettings: () => Promise<void>;
   setShortcutsSettings: (patch: Partial<ShortcutsSettings>) => Promise<void>;
+
+  /* 14.1 dynamic-module properties (Modules pane). */
+  loadModules: () => Promise<void>;
+  setModuleParam: (dir: string, name: string, value: number | boolean) => Promise<void>;
 
   /* §6.6 ui_prefs — PiP position/shape/size persisted via prefs_set. */
   prefs: PrefsSlice;
@@ -1004,6 +1016,45 @@ export const useSspStore = create<SspState>((set, get) => ({
       await settingsSet({ shortcuts: patch });
     } catch (err) {
       set({ settings: { ...get().settings, shortcuts: prior } });
+      set((s) =>
+        pushToast(s, {
+          kind: "error",
+          title: (err as IpcError).userMessage,
+          code: (err as IpcError).code,
+        }),
+      );
+    }
+  },
+
+  /* 14.1: dynamic-module properties (Modules pane). The registry itself is
+     TOML-only; this loads the enabled modules' param specs + values. */
+  async loadModules() {
+    if (get().settings.modulesLoading) return;
+    set({ settings: { ...get().settings, modulesLoading: true } });
+    try {
+      const modules = await modulesList();
+      set({ settings: { ...get().settings, modules, modulesLoading: false } });
+    } catch (err) {
+      set({ settings: { ...get().settings, modulesLoading: false, modules: [] } });
+      set((s) =>
+        pushToast(s, {
+          kind: "error",
+          title: (err as IpcError).userMessage,
+          code: (err as IpcError).code,
+        }),
+      );
+    }
+  },
+
+  /* 14.1: persist one param override, then refresh the module list so the
+     slider reflects the stored value. Rolls back + toasts on rejection. */
+  async setModuleParam(dir, name, value) {
+    const prior = get().settings.modules;
+    try {
+      await moduleParamsSet(dir, { [name]: value });
+      await get().loadModules();
+    } catch (err) {
+      set({ settings: { ...get().settings, modules: prior } });
       set((s) =>
         pushToast(s, {
           kind: "error",
