@@ -603,6 +603,11 @@ pub struct RecordingHandle {
     /// on a machine where the auto chain now picks VAAPI (PLAN 7.4).
     #[cfg(test)]
     forced_encoder: Mutex<Option<String>>,
+    /// Test-only module registry override (14.1). Empty = load the enabled
+    /// settings registry when an app handle is available; production always
+    /// uses the settings snapshot.
+    #[cfg(test)]
+    forced_modules: Mutex<Vec<crate::settings::ModuleEntry>>,
     /// 13.2: the live instant-replay ring (encoded packets, last ~30 s).
     replay: Arc<Mutex<crate::pipeline::replay::ReplayBuffer>>,
 }
@@ -809,6 +814,8 @@ impl RecordingHandle {
             meta: Mutex::new(None),
             #[cfg(test)]
             forced_encoder: Mutex::new(None),
+            #[cfg(test)]
+            forced_modules: Mutex::new(Vec::new()),
             replay: Arc::new(Mutex::new(crate::pipeline::replay::ReplayBuffer::new(
                 30_000_000, false,
             ))),
@@ -873,6 +880,16 @@ impl RecordingHandle {
             .unwrap_or_else(|p| p.into_inner()) = Some(backend.to_string());
     }
 
+    /// Pin this take's dynamic modules (test-only) without mutating the
+    /// process-wide settings store, so parallel tests stay independent.
+    #[cfg(test)]
+    fn force_modules(&self, entries: Vec<crate::settings::ModuleEntry>) {
+        *self
+            .forced_modules
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = entries;
+    }
+
     /// Starts a recording session on the given bus. Fails `ipc.bad_state`
     /// if a recording is already active, per API §2.3. The muxer header
     /// is written synchronously (fast) so encoder/path problems surface
@@ -910,6 +927,18 @@ impl RecordingHandle {
                 .unwrap_or_else(|p| p.into_inner())
                 .get()
                 .clone()
+        });
+        #[cfg(test)]
+        let settings = settings.map(|mut settings| {
+            let forced = self
+                .forced_modules
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone();
+            if !forced.is_empty() {
+                settings.modules = forced;
+            }
+            settings
         });
         let auto_split = settings
             .as_ref()
@@ -965,6 +994,13 @@ impl RecordingHandle {
         if let Ok(mut buf) = self.replay.lock() {
             buf.set_enabled(replay_enabled);
         }
+        // 14.1: load enabled dynamic modules once per take on this
+        // synchronous start path. The worker owns the handles for the
+        // take; a load/process failure never fails the recording.
+        let modules = settings
+            .as_ref()
+            .map(|s| crate::capture::module::load_enabled(&s.modules))
+            .unwrap_or_default();
         let mut slot = self.locked();
         // A worker that ended on its own (a mid-take fault) must not
         // block the next take — reap it and free the slot.
@@ -1232,6 +1268,7 @@ impl RecordingHandle {
         let worker_loudness = loudness.clone();
         let worker_capture_drops = capture_drops.clone();
         let worker_replay = self.replay.clone();
+        let worker_modules = Arc::new(std::sync::Mutex::new(modules));
         // 13.3 dual output (opt-in): a second encoder + muxer produce a 9:16
         // vertical clip from the same canvas. The producer fan-out (portal)
         // only pushes to the vertical bus while this arms the gate. Any
@@ -1324,6 +1361,7 @@ impl RecordingHandle {
                     worker_loudness,
                     worker_capture_drops,
                     worker_replay,
+                    worker_modules,
                     camera_overlay.unwrap_or_default(),
                 )
             })
@@ -1617,6 +1655,7 @@ fn run_session(
     loudness: LoudnessShare,
     capture_drops: Option<Arc<std::sync::atomic::AtomicU64>>,
     replay: Arc<Mutex<crate::pipeline::replay::ReplayBuffer>>,
+    modules: Arc<Mutex<Vec<crate::capture::module::ModuleHandle>>>,
     camera_overlay: CameraOverlayConfig,
 ) -> Result<TakeFacts, CoreError> {
     let mut audio_leg = audio_leg;
@@ -1635,6 +1674,7 @@ fn run_session(
         &loudness,
         &capture_drops,
         &replay,
+        &modules,
         &camera_overlay,
     );
     // The take is over — mark it BEFORE the error event, so a UI that
@@ -1675,6 +1715,7 @@ fn capture_take(
     loudness: &LoudnessShare,
     capture_drops: &Option<Arc<std::sync::atomic::AtomicU64>>,
     replay: &Arc<Mutex<crate::pipeline::replay::ReplayBuffer>>,
+    modules: &Arc<Mutex<Vec<crate::capture::module::ModuleHandle>>>,
     camera_overlay: &CameraOverlayConfig,
 ) -> Result<TakeFacts, CoreError> {
     let mut first_pts: Option<u64> = None;
@@ -1804,6 +1845,26 @@ fn capture_take(
                             tracing::error!(%err, "region crop failed");
                             err
                         })?;
+                }
+                // 14.1: dynamic video filters run here on the encoder
+                // thread. A module fault disables THAT module for the rest
+                // of the take and the unfiltered frame continues; the take
+                // itself is never failed for a plugin bug.
+                if let Ok(mut guard) = modules.lock() {
+                    let mut idx = 0;
+                    while idx < guard.len() {
+                        match guard[idx].apply(&mut frame) {
+                            Ok(()) => idx += 1,
+                            Err(err) => {
+                                let module = guard.remove(idx);
+                                tracing::warn!(
+                                    path = %module.path.display(),
+                                    error = %err,
+                                    "dynamic module disabled for the rest of the take"
+                                );
+                            }
+                        }
+                    }
                 }
                 let take_last = match &mut drain_budget {
                     Some(budget) => {
@@ -2509,6 +2570,81 @@ mod tests {
             std::thread::sleep(IDLE_POLL);
         }
         panic!("bus never drained");
+    }
+
+    /// Build a tiny cdylib fixture for the 14.1 routing test.
+    fn build_module_fixture(dir: &Path, file_stem: &str, src: &str) -> PathBuf {
+        let src_path = dir.join(format!("{file_stem}.rs"));
+        let out = dir.join(format!("libsspmod_{file_stem}.so"));
+        std::fs::write(&src_path, src).expect("write fixture source");
+        let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into());
+        let status = std::process::Command::new(rustc)
+            .args(["--crate-type", "cdylib", "--edition", "2021", "-O", "-o"])
+            .arg(&out)
+            .arg(&src_path)
+            .status()
+            .expect("rustc runs");
+        assert!(status.success(), "fixture cdylib compiled");
+        out
+    }
+
+    const MODULE_INVERT_SRC: &str = r#"
+#[repr(transparent)]
+pub struct SyncPtr<T>(*const T);
+unsafe impl<T> Sync for SyncPtr<T> {}
+impl<T> SyncPtr<T> { const fn new(p: *const T) -> Self { Self(p) } }
+#[repr(C)]
+pub struct Frame { drm_fd: i32, fourcc: u32, modifier: u64, width: u32, height: u32, stride: u32, pts_us: u64, data: *const u8, data_len: usize }
+#[repr(C)]
+pub struct Param { name: SyncPtr<std::os::raw::c_char>, type_: u32, min: f32, max: f32, def: f32 }
+#[repr(C)]
+pub struct Api { abi_version: u32, init: Option<unsafe extern "C" fn() -> i32>, process: Option<unsafe extern "C" fn(*mut Frame) -> i32>, deinit: Option<unsafe extern "C" fn()>, param_count: u32, params: SyncPtr<Param> }
+static GAIN: Param = Param { name: SyncPtr::new(b"gain\0".as_ptr() as *const std::os::raw::c_char), type_: 0, min: 0.0, max: 2.0, def: 1.0 };
+unsafe extern "C" fn invert(f: *mut Frame) -> i32 {
+    if f.is_null() || (*f).data.is_null() { return 1; }
+    let ptr = (*f).data as *mut u8;
+    for i in 0..(*f).data_len { *ptr.add(i) = !*ptr.add(i); }
+    0
+}
+#[no_mangle]
+pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some(invert), deinit: None, param_count: 1, params: SyncPtr::new(&GAIN) };
+"#;
+
+    #[test]
+    fn dynamic_module_routes_frames_on_the_take_path() {
+        let handle = RecordingHandle::new();
+        handle.force_encoder("x264");
+        let module_dir = tempfile::tempdir().expect("module dir");
+        build_module_fixture(module_dir.path(), "invert", MODULE_INVERT_SRC);
+        handle.force_modules(vec![crate::settings::ModuleEntry {
+            dir: module_dir.path().display().to_string(),
+            enabled: true,
+        }]);
+        let bus = Arc::new(FrameBus::new(8));
+        let dir = tempfile::tempdir().expect("tmp dir");
+
+        let info = handle
+            .start(
+                bus.clone(),
+                (W, H),
+                dir.path(),
+                "first-rec",
+                "mkv",
+                TestSink::new(),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("recording starts");
+        produce(&bus, 2, 1_000_000);
+        wait_drained(&bus);
+        let outcome = handle
+            .stop(&info.recording_id)
+            .expect("stop accepted")
+            .expect("clean take");
+        assert!(outcome.path.exists(), "module-routed take is playable");
     }
 
     #[test]

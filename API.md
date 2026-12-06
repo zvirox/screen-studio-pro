@@ -1,6 +1,8 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.10.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.10.1 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.10.1 (Phase 14.1 routing clarification, PATCH):** documents the already-contracted `modules` registry behavior now that source routing is live: enabled directories are loaded once per take and each successfully loaded module processes system-memory or DMA-BUF-backed frames in place on the recording worker before encoding. A load/process failure is logged and does not fail the take; a process failure disables that module for the remaining take. No command, event, payload field, default or error code changed shape.
 
 **v1.10.0 (Phase 14.2, MINOR — additive):** adds a third local surface, the opt-in **loopback-only WebSocket companion bridge** (§8), plus §2.6 settings `remote.enabled` (default `false`) and `remote.port` (1024–65535, default `8765`). UDS (§7) remains the default external surface and its tools/behaviour are unchanged; §8 calls the same tool dispatcher and forwards the same §3 event topics. No Tauri command, event payload, error code or default changed shape. Explicit contract overrule: the former "no WebSocket" wording in the contract-nature paragraph and ARCHITECTURE §2 is replaced by "no HTTP/cloud/WAN listener; optional loopback WebSocket only" (PRD §10.2). The WS trust boundary is the loopback bind: `SO_PEERCRED` is unavailable on AF_INET, so §8 has no uid check (UDS keeps its §7 check).
 
@@ -439,7 +441,7 @@ Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft del
 - **11.3 `audio.ducking` (additive, default `true`):** sidechain ducking (desktop dips ~12 dB under an active mic, 10 ms attack / 200 ms release) + a look-ahead feedback limiter on each track's mix. Pre-11.3 TOML files load with `true`.
 - **13.2 `capture.replayEnabled` (additive, default `false`):** arm the in-memory instant-replay buffer during takes; a clip is only written when `cmd://replay_save` is called. Pre-13.2 TOML files load with `false`.
 - **13.3 `capture.dualOutput` (additive, default `false`):** also produce a 9:16 vertical output alongside the 16:9 primary. Pre-13.3 TOML files load with `false`.
-- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true }]` — each enabled directory is scanned for `*.so` modules by the dynamic loader; entries are optional for older snapshots (JSON-projection law, §5.2).
+- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true }]` — each enabled directory is scanned once per take for `*.so` modules by the dynamic loader. Loaded modules run in registry order before the video encoder on system-memory or DMA-BUF-backed frames; failures are logged and never fail the recording, and a process failure disables that module for the rest of that take. Entries are optional for older snapshots (JSON-projection law, §5.2).
 - **14.2 top-level `remote` (additive, default `{ "enabled": false, "port": 8765 }`):** `enabled` turns on the loopback-only companion WebSocket server (§8); `port` must be 1024–65535 (`settings.invalid_value` otherwise). A bind failure is logged and never blocks app startup. Older TOML files load the disabled default; no UI toggle exists while the Linear UI is locked (the server is configured via this section).
 - **200:** full merged settings · **Errors:** `settings.invalid_value`, `settings.schema_mismatch`, `disk.path_unwritable` (persist fail)
 
