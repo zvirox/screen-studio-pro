@@ -265,14 +265,18 @@ impl LibraryStore {
                 .collect::<Vec<_>>();
             Ok(serde_json::json!({ "prefs": prefs }))
         } else {
+            // `optional()`: a missing key is the normal first-run read
+            // (the frontend probes unset prefs at boot), not a db failure
+            // — routing QueryReturnedNoRows through `db_error` logged a
+            // spurious ERROR at every startup.
             let json: Option<String> = conn
                 .query_row(
                     "SELECT value_json FROM ui_prefs WHERE key = ?1",
                     [key],
                     |row| row.get(0),
                 )
-                .map_err(db_error)
-                .ok();
+                .optional()
+                .map_err(db_error)?;
             Ok(serde_json::json!({
                 "key": key,
                 // Unknown keys read as null — prefs are optional by design.

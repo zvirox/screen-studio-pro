@@ -4,6 +4,10 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- **Spurious startup library error:** `prefs_get` routed a missing-key read through `db_error`, logging `ERROR library db failure: Query returned no rows` at every boot even though unknown prefs are optional by design (API §2.6). The lookup now uses rusqlite `optional()` so only real DB failures log.
+
 ## [0.1.0-beta.7] - 2026-12-08
 
 ### Fixed
