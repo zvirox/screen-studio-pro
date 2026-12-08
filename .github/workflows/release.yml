@@ -20,8 +20,35 @@ jobs:
       - name: Lockfile consistency
         run: cargo metadata --locked --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
 
+  # Caller-side boot smoke: beta.6 shipped with every non-library IPC
+  # command unregistered (a second invoke_handler replaced the first),
+  # so the installed app failed its boot gate. The reusable workflow's
+  # container tests only probe --version/ldd and cannot see that. Run
+  # the guard tests that invoke system_capabilities + library_list
+  # through one handler before any packaging starts.
+  boot-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+            libswresample-dev libavdevice-dev libavfilter-dev \
+            libpipewire-0.3-dev libasound2-dev pkg-config ffmpeg
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Boot IPC smoke (handler coexistence guards)
+        run: cargo test --lib capability_guard_tests
+        working-directory: src-tauri
+
   release:
-    needs: validate-lock
+    needs: [validate-lock, boot-smoke]
     uses: zvirox/release-workflows/.github/workflows/linux-release.yml@v1
     with:
       app_name: ${{ github.event.repository.name }}

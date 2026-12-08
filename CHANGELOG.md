@@ -4,6 +4,12 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2026-12-08
+
+### Fixed
+
+- **Installed beta.6 could not start (boot gate "no answer"):** commit `aa6a988` registered library commands with a second Tauri `invoke_handler` call, which replaces — never merges — the first handler, un-registering every other command including `system_capabilities`. The packaged app therefore rendered the "could not reach its recording core" screen (`expected 1.11.0 / found no answer`). Library commands are now registered inline in the single production handler list, with mock-runtime coexistence and single-registration guard tests. An uncommitted localhost-HTTP boot workaround (`0.0.0.0:30303`) was reverted in favour of this root-cause fix.
+
 ## [0.1.0-beta.6] - 2026-12-06
 
 ### Added

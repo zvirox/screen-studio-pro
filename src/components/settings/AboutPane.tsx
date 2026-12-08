@@ -28,12 +28,14 @@ export default function AboutPane() {
         <dl className="space-y-2">
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink-secondary">Name</dt>
-            <dd className="text-body-sm text-ink">{tauriConf.productName ?? "Screen Studio Pro"}</dd>
+            <dd className="text-body-sm text-ink">
+              {tauriConf.productName ?? "Screen Studio Pro"}
+            </dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink-secondary">Version</dt>
             <dd className="text-body-sm text-ink font-mono text-mono-sm">
-              {capabilities?.version?.app ?? tauriConf.version ?? "0.1.0-beta.6"}
+              {capabilities?.version?.app ?? tauriConf.version ?? "0.1.0-beta.7"}
             </dd>
           </div>
           <div className="flex justify-between">
