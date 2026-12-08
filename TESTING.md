@@ -244,6 +244,7 @@ Run on: KDE Plasma Wayland (tested baseline), Arch + Hyprland, Fedora, plus niri
 
 - [x] Local `cargo metadata --locked` consistency check passes; `ci.yml` runs it on every main commit and `release.yml` gates the reusable packaging workflow on it (first tagged release exercising the gate is still pending)
 - [x] Phase 14.2 automated companion gates: loopback-only bind (no WAN address), real local WebSocket handshake + `tools/list` + two-call batch + subscribed `recording/tick` event frame, fail-fast batch bounds (1–32 calls), §1 error shape, and settings `remote` defaults/validation. UDS §7 same-uid check unchanged; WS has no uid check (AF_INET has no `SO_PEERCRED`) — documented trust boundary.
+- [x] Phase 14.2 live companion proof (2026-12-08, packaged beta.7): external Node WebSocket client against `127.0.0.1:8765` — six tools listed, real status snapshot, two-call batch both `ok`, unknown tool → `ipc.unknown_command`, `recording/tick` subscribe acked (`PASS`, exit 0; listener confirmed loopback-only via `ss`). Still human-gated: `start_recording` batch leg (portal consent) and a live tick frame during a take.
 - [ ] Clean-container install/uninstall verification across Ubuntu `.deb`, Fedora `.rpm`, and Arch `.pkg.tar.zst` (desktop entry, icon, launcher)
 - [ ] Fresh profile `install → first saved file` timed (<60s target, PRD G3)
 - [x] About pane dynamically displays `tauri.conf.json` version and `ipcContract` (`1.6.0`)
