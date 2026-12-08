@@ -106,6 +106,12 @@ pub fn run() {
     // default-on since 1.3): register the contract surface per build.
     // cfg attributes cannot sit inside a method chain, so the handler
     // list is selected here instead.
+    //
+    // WARNING (beta.6 boot failure): Tauri's invoke_handler ASSIGNS the
+    // handler — a second call REPLACES the first, never merges. Library
+    // commands must stay in this same list; chaining
+    // with_library_commands here (aa6a988) unregistered everything else
+    // and the installed app's boot gate got "no answer".
     #[cfg(feature = "encode")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         ipc::commands::ipc_hello,
@@ -138,9 +144,10 @@ pub fn run() {
         ipc::commands::recording_flag,
         ipc::commands::recording_add_chapter,
         ipc::commands::recording_stop,
+        ipc::commands::library_list,
+        ipc::commands::library_get,
+        ipc::commands::library_delete,
     ]);
-    #[cfg(feature = "encode")]
-    let builder = with_library_commands(builder);
     #[cfg(not(feature = "encode"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         ipc::commands::ipc_hello,
@@ -181,18 +188,6 @@ pub fn run() {
                 app_state::dispatch(app, app_state::Action::Quit);
             }
         });
-}
-
-/// Registers the library IPC contract for the desktop app and mock-runtime
-/// contract test alike. These commands depend only on managed state, unlike
-/// several production-only commands that require the Wry runtime directly.
-#[cfg(feature = "encode")]
-fn with_library_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder.invoke_handler(tauri::generate_handler![
-        ipc::commands::library_list,
-        ipc::commands::library_get,
-        ipc::commands::library_delete,
-    ])
 }
 
 /// The `.setup` body — app-managed singletons (ARCHITECTURE §4.1).
@@ -252,44 +247,92 @@ mod capability_guard_tests {
 
     #[cfg(feature = "encode")]
     #[test]
-    fn library_list_is_reachable_over_ipc() {
+    fn boot_and_library_commands_coexist_over_ipc() {
+        // Regression guard for the beta.6 boot failure: a second
+        // invoke_handler call replaced the first, so library_* worked
+        // but system_capabilities (the boot gate) got no answer. Both
+        // must answer when registered in ONE handler list.
         use tauri::webview::InvokeRequest;
 
+        fn invoke(
+            webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+            cmd: &str,
+            body: Value,
+        ) -> Value {
+            tauri::test::get_ipc_response(
+                webview,
+                InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: "tauri://localhost".parse().expect("test URL"),
+                    body: tauri::ipc::InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
+                },
+            )
+            .unwrap_or_else(|_| panic!("{cmd} must be registered and return a response"))
+            .deserialize::<Value>()
+            .expect("response returns JSON")
+        }
+
         let data_dir = tempfile::tempdir().expect("temporary library directory");
-        let app = crate::with_library_commands(
-            tauri::test::mock_builder()
-                .manage(crate::library::LibraryHandle::open(data_dir.path())),
-        )
-        .build(tauri::test::mock_context(tauri::test::noop_assets()))
-        .expect("test app builds");
+        let app = tauri::test::mock_builder()
+            .manage(crate::library::LibraryHandle::open(data_dir.path()))
+            .invoke_handler(tauri::generate_handler![
+                crate::ipc::commands::system_capabilities,
+                crate::ipc::commands::library_list,
+            ])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("test app builds");
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .expect("test webview builds");
 
-        let response = tauri::test::get_ipc_response(
-            &webview,
-            InvokeRequest {
-                cmd: "library_list".into(),
-                callback: tauri::ipc::CallbackFn(0),
-                error: tauri::ipc::CallbackFn(1),
-                url: "tauri://localhost".parse().expect("test URL"),
-                body: tauri::ipc::InvokeBody::Json(serde_json::json!({
-                    "limit": 50,
-                    "offset": 0,
-                    "filter": {},
-                    "sort": { "field": "created_at", "direction": "desc" },
-                })),
-                headers: Default::default(),
-                invoke_key: tauri::test::INVOKE_KEY.to_string(),
-            },
-        )
-        .expect("library_list must be registered and return a response");
-        let payload = response
-            .deserialize::<Value>()
-            .expect("library_list returns JSON");
+        let caps = invoke(&webview, "system_capabilities", serde_json::json!({}));
+        assert_eq!(
+            caps["version"]["ipcContract"],
+            crate::ipc::commands::IPC_CONTRACT_VERSION
+        );
 
+        let payload = invoke(
+            &webview,
+            "library_list",
+            serde_json::json!({
+                "limit": 50,
+                "offset": 0,
+                "filter": {},
+                "sort": { "field": "created_at", "direction": "desc" },
+            }),
+        );
         assert_eq!(payload["total"], 0);
         assert_eq!(payload["items"], serde_json::json!([]));
+    }
+
+    // Source guard: production run() must register library commands in
+    // its single invoke_handler list and must never chain a second
+    // invoke_handler (a second call replaces the first — the beta.6
+    // boot bug). The Wry-typed commands cannot run under MockRuntime,
+    // so the wiring itself is guarded textually here and behaviorally
+    // by the coexistence test above.
+    #[test]
+    fn production_handler_is_a_single_registration() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"),
+        )
+        .expect("lib.rs readable");
+        let run_body = &source[source.find("pub fn run()").expect("run() present")
+            ..source.find("fn setup(").expect("setup present")];
+        assert!(
+            !run_body.contains("with_library_commands(builder)"),
+            "run() must not chain a second invoke_handler via with_library_commands"
+        );
+        for cmd in ["library_list", "library_get", "library_delete"] {
+            assert!(
+                run_body.contains(cmd),
+                "run() handler list must register {cmd} inline"
+            );
+        }
     }
 
     fn default_capability() -> Value {
