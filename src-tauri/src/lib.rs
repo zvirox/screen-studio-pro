@@ -9,6 +9,7 @@ mod library;
 mod pipeline;
 pub mod remote;
 mod settings;
+mod shortcuts;
 pub mod starship_bridge;
 mod tray;
 mod util;
@@ -221,6 +222,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(library::LibraryHandle::open(&util::paths::data_dir()));
     // §2.1: the single active portal session lives in managed state.
     app.manage(capture::CaptureHandle::new());
+    // §2.7: the global-shortcut portal session lives here for the app's
+    // lifetime (rebound by shortcuts_apply), never in a command scope.
+    app.manage(shortcuts::ShortcutService::default());
     // §2.2 (4.1): the single open camera — independent of the portal slot.
     #[cfg(feature = "encode")]
     app.manage(capture::CameraHandle::new());
@@ -348,12 +352,11 @@ mod capability_guard_tests {
     }
 
     fn default_capability() -> Value {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities/main.json");
         serde_json::from_str(
-            &std::fs::read_to_string(path).expect("capabilities/default.json readable"),
+            &std::fs::read_to_string(path).expect("capabilities/main.json readable"),
         )
-        .expect("capabilities/default.json is valid JSON")
+        .expect("capabilities/main.json is valid JSON")
     }
 
     #[test]
@@ -388,5 +391,32 @@ mod capability_guard_tests {
                 .any(|p| p.as_str() == Some("opener:allow-reveal-item-in-dir")),
             "capability manifest must grant `opener:allow-reveal-item-in-dir` — the Saved toast's Reveal action breaks without it"
         );
+    }
+
+    /// Audit S4: the always-on-top HUD must not inherit main-window grants
+    /// (webview creation, dialog open, window destroy) — it only drags.
+    #[test]
+    fn hud_capabilities_are_minimal() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities/hud.json");
+        let caps: Value = serde_json::from_str(
+            &std::fs::read_to_string(path).expect("capabilities/hud.json readable"),
+        )
+        .expect("capabilities/hud.json is valid JSON");
+        assert_eq!(caps["windows"][0].as_str(), Some("hud"));
+        let perms = caps["permissions"].as_array().expect("permissions array");
+        let has = |p: &str| perms.iter().any(|v| v.as_str() == Some(p));
+        assert!(
+            has("core:window:allow-start-dragging"),
+            "HUD drag must stay granted"
+        );
+        for forbidden in [
+            "core:webview:allow-create-webview-window",
+            "dialog:allow-open",
+            "core:window:allow-destroy",
+            "core:window:allow-close",
+            "opener:default",
+        ] {
+            assert!(!has(forbidden), "HUD must not hold `{forbidden}`");
+        }
     }
 }

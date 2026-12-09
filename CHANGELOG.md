@@ -4,6 +4,20 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.9] - 2026-12-09
+
+### Fixed
+
+- **Audit Phase 5 — verification pass (2026-12-09):** continuous 60-minute VAAPI take passes PRD §8 (0.000% steady drops, ~10.7 ms drift, ~148 MiB peak RSS); composite crop/PiP paths now refuse truncated frames with typed `capture.frame_truncated` instead of panicking; release profile returns to `panic="unwind"` so session-worker panics surface as typed encoder failures instead of aborting the app (the `JoinErr` handlers were unreachable under `panic="abort"`). Wiring traces for unchecked PLAN items recorded in PLAN.md.
+- **Audit Phase 4 — library delete removes files (2026-12-09):** Delete now has two modes — "Move to trash" (media, auto-split segments and thumbnail go to the desktop trash, then the row is soft-deleted; the toast reports freed space) and "Remove from library only" (files kept). Health sampling uses `statvfs` instead of shelling out to `df`. No new dependency (hand-rolled freedesktop trash).
+- **Audit Phase 3 — dynamic-module safety (2026-12-09):** module directories must be real, current-user-owned and not group/world-writable; `.so` files must be regular files inside the directory with a SHA-256 pin recorded at enable time (changed or unpinned files are refused, fail-closed). `modules_list` no longer `dlopen`s on the IPC thread (off-thread load with a 5 s timeout, per-directory `error`/`files` in the reply), and module parameter descriptors are null/range/count-validated host-side. API → **1.15.0** (additive `modules[].pins`, `error`, `files`).
+- **Audit Phase 2 — broken features made functional (2026-12-09):** global shortcuts now actually fire — the portal session lives in managed state and `Activated` signals route through `app_state` like the tray (the session previously died when `shortcuts_apply` returned); broadcast reconnects no longer burn 3 lifetime attempts (exponential backoff, reset after sustained live, auth failures terminal), publish failures surface a typed reason, stop interrupts an in-flight connect, and endpoint URLs may carry query strings with raw key paths. Unused `tauri-plugin-global-shortcut`/`-notification` crates and npm packages removed.
+
+### Changed
+
+- **Audit Phase 1 — security quick wins (2026-12-09):** companion WS now rejects browser/foreign-Host handshakes (403), requires a per-run 0600 token as the first frame, caps clients at 4 with bounded queues (meter frames drop first, slow readers disconnect); a real CSP is set in `tauri.conf.json`; capabilities split into least-privilege `main.json`/`hud.json`; CI/release actions and `starship-plugin` pinned by SHA/rev, release secrets made explicit, `cargo audit` added to CI. WS clients must send the auth frame first (API 1.14.0 §8).
+- **Audit Phase 0 — contract reconciliation (2026-12-09):** AGENTS.md/ARCHITECTURE.md aligned to shipped beta.8 scope (broadcast M15, module host, DESIGN v7.5); PLAN gains Phase 16 (Broadcast) and a refreshed register; API → **1.14.0**: event topics renamed to the domain/verb law (`stream-ended` → `stream/ended`, `companion-history-changed` → `companion/history-changed` — payloads unchanged, now in §3 and the WS topic list) and module runtime failures split to `module.process_failed`. No behavior changes.
+
 ## [0.1.0-beta.8] - 2026-12-09
 
 ### Added
@@ -15,7 +29,6 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 ### Verification notes
 
 - Local RTMP receiver verified with H.264 video and AAC audio. Provider, physical-device, upgrade, and fractional-scaling checks remain outstanding.
-
 
 ### Added
 

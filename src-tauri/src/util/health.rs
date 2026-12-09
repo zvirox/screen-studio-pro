@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command, time::SystemTime};
+use std::{fs, path::Path, time::SystemTime};
 
 fn number(path: &Path) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
@@ -29,20 +29,22 @@ pub fn sample(destination: &Path) -> Value {
     let used = total
         .zip(kib("MemAvailable:"))
         .map(|(t, a)| t.saturating_sub(a));
-    let disk = Command::new("df")
-        .args(["-B1", "--output=used,avail", "--"])
-        .arg(destination)
-        .env("LC_ALL", "C")
-        .output()
+    // Audit B9: statvfs instead of shelling out to `df` (faster, no PATH
+    // or locale dependence). Used = (blocks - available) * block size,
+    // matching df's accounting closely enough for a health readout.
+    let disk = std::ffi::CString::new(destination.as_os_str().as_encoded_bytes())
         .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| {
-            let s = String::from_utf8(o.stdout).ok()?;
-            let mut parts = s.lines().nth(1)?.split_whitespace();
-            Some([
-                parts.next()?.parse::<u64>().ok()?,
-                parts.next()?.parse().ok()?,
-            ])
+        .and_then(|cpath| {
+            let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::statvfs(cpath.as_ptr(), &mut stat) } != 0 {
+                return None;
+            }
+            let bsize = stat.f_bsize as u64;
+            let avail = stat.f_bavail as u64 * bsize;
+            let used = (stat.f_blocks as u64)
+                .saturating_mul(bsize)
+                .saturating_sub(avail);
+            Some([used, avail])
         });
     let mut temperatures = Vec::new();
     for device in fs::read_dir("/sys/class/hwmon")

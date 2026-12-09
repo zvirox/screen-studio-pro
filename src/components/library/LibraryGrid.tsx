@@ -53,14 +53,12 @@ function LibraryCard({
   item,
   onOpen,
   onDelete,
-
 }: {
   item: LibraryListItem;
   onOpen: (id: number) => void;
   onDelete: (id: number) => void;
-
 }) {
-  const [failedPath,setFailedPath] = useState<string|null>(null);
+  const [failedPath, setFailedPath] = useState<string | null>(null);
   const handleDelete = () => {
     onDelete(item.id);
   };
@@ -70,14 +68,19 @@ function LibraryCard({
       className={cn(
         "group relative rounded-md border border-subtle bg-solid p-4 shadow-card",
         "transition-colors duration-fast ease-fast hover:border-border-strong hover:bg-surface-hover focus-within:border-border-strong",
-
       )}
     >
       {/* 16:9 thumbnail (r.sm). The separate open button keeps the article
           non-interactive and gives keyboard users the same drawer action. */}
       <div className="relative aspect-video w-full overflow-hidden rounded-sm bg-raised">
         {item.thumbPath && failedPath !== item.thumbPath ? (
-          <img onError={()=>setFailedPath(item.thumbPath)} src={item.thumbPath} alt="" className="h-full w-full object-cover" loading="lazy" />
+          <img
+            onError={() => setFailedPath(item.thumbPath)}
+            src={item.thumbPath}
+            alt=""
+            className="h-full w-full object-cover"
+            loading="lazy"
+          />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-ink-secondary">
             <Film size={24} strokeWidth={1.5} aria-hidden="true" />
@@ -171,16 +174,24 @@ export default function LibraryGrid() {
   const setLibraryOffset = useSspStore((s) => s.setLibraryOffset);
   const openDrawer = useSspStore((s) => s.openDrawer);
   const closeDrawer = useSspStore((s) => s.closeDrawer);
-  const deleteRecording = useSspStore((s) => s.deleteRecording);
   const setView = useSspStore((s) => s.setView);
   const { drawerOpen } = library;
 
   const search = library.filter.search ?? "";
-  const { field:sortField,direction:sortDir } = library.sort;
-  const [pendingDelete,setPendingDelete] = useState<{id:number;name:string}|null>(null);
-  const setSearch=(search:string)=>useSspStore.getState().setLibraryFilter({...library.filter,search});
-  const handleSort=(field:string)=>useSspStore.getState().setLibrarySort({field,direction:field===sortField && sortDir==="desc"?"asc":"desc"});
-  useEffect(()=>{void loadLibrary();},[library.offset,library.filter,library.sort,loadLibrary]);
+  const { field: sortField, direction: sortDir } = library.sort;
+  const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null);
+  const setSearch = (search: string) =>
+    useSspStore.getState().setLibraryFilter({ ...library.filter, search });
+  const handleSort = (field: string) =>
+    useSspStore
+      .getState()
+      .setLibrarySort({
+        field,
+        direction: field === sortField && sortDir === "desc" ? "asc" : "desc",
+      });
+  useEffect(() => {
+    void loadLibrary();
+  }, [library.offset, library.filter, library.sort, loadLibrary]);
 
   return (
     <section className="flex h-full min-w-0 flex-col" data-testid="library-grid">
@@ -195,7 +206,7 @@ export default function LibraryGrid() {
             type="search"
             placeholder="Search"
             value={search}
-            onChange={e=>setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
             className="h-10 w-full min-w-0 rounded-sm border border-subtle bg-solid pl-9 pr-3 text-body-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           />
           <div className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-secondary">
@@ -351,9 +362,23 @@ export default function LibraryGrid() {
       {/* Status bar */}
       <div className="shrink-0 px-4 py-2 text-label text-ink-secondary min-[720px]:px-6">
         <div className="flex items-center justify-between gap-3">
-        <button disabled={library.offset===0} onClick={()=>setLibraryOffset(Math.max(0,library.offset-library.limit))}>Previous page</button>
-        <span>Page {1+Math.floor(library.offset/library.limit)} of {Math.max(1,Math.ceil(library.total/library.limit))}</span>
-        <button disabled={library.offset+library.limit>=library.total} onClick={()=>setLibraryOffset(library.offset+library.limit)}>Next page</button></div>
+          <button
+            disabled={library.offset === 0}
+            onClick={() => setLibraryOffset(Math.max(0, library.offset - library.limit))}
+          >
+            Previous page
+          </button>
+          <span>
+            Page {1 + Math.floor(library.offset / library.limit)} of{" "}
+            {Math.max(1, Math.ceil(library.total / library.limit))}
+          </span>
+          <button
+            disabled={library.offset + library.limit >= library.total}
+            onClick={() => setLibraryOffset(library.offset + library.limit)}
+          >
+            Next page
+          </button>
+        </div>
         Showing {library.items.length} of {library.total} recording
         {library.total !== 1 ? "s" : ""}.
       </div>
@@ -367,8 +392,7 @@ export default function LibraryGrid() {
           open={true}
           recordingName={pendingDelete.name}
           recordingId={pendingDelete.id}
-          onConfirm={(id) => {
-            void deleteRecording(id);
+          onConfirm={() => {
             setPendingDelete(null);
           }}
           onClose={() => setPendingDelete(null)}

@@ -144,6 +144,15 @@ impl LibraryHandle {
     pub fn library_delete(&self, id: i64) -> Result<(), CoreError> {
         self.with_store(|store| store.library_delete(id))
     }
+
+    /// Audit Phase 4: files a trash-delete must move (main media, every
+    /// auto-split segment, thumbnail). Validates the row exactly like
+    /// `library_delete` (missing/deleted → not_found, recording →
+    /// bad_state) so no file moves when the row cannot be deleted.
+    #[cfg(feature = "encode")]
+    pub fn deletion_files(&self, id: i64) -> Result<Vec<std::path::PathBuf>, CoreError> {
+        self.with_store(|store| store.deletion_files(id))
+    }
 }
 
 pub struct LibraryStore {
@@ -501,6 +510,66 @@ impl LibraryStore {
         Ok(())
     }
 
+    /// Audit Phase 4: media files belonging to one row (see handle docs).
+    #[cfg(feature = "encode")]
+    pub fn deletion_files(&self, id: i64) -> Result<Vec<std::path::PathBuf>, CoreError> {
+        let conn = self.lock();
+        let row = conn
+            .query_row(
+                "SELECT path, segment_json, thumb_path, status, deleted_at
+                 FROM recordings WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some((path, segment_json, thumb_path, status, deleted_at)) = row else {
+            return Err(CoreError::ipc(
+                "library.not_found",
+                false,
+                "No recording with that id exists.",
+            ));
+        };
+        if status == "recording" {
+            return Err(CoreError::ipc(
+                "ipc.bad_state",
+                false,
+                "Cannot delete a recording that is still in progress.",
+            ));
+        }
+        if deleted_at.is_some() {
+            return Err(CoreError::ipc(
+                "library.not_found",
+                false,
+                "No recording with that id exists.",
+            ));
+        }
+        let mut files = vec![std::path::PathBuf::from(&path)];
+        if let Some(segments) = segment_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str::<Value>(j).ok())
+            .and_then(|v| v.as_array().cloned())
+        {
+            for segment in &segments {
+                if let Some(p) = segment.get("path").and_then(Value::as_str) {
+                    files.push(std::path::PathBuf::from(p));
+                }
+            }
+        }
+        if let Some(thumb) = thumb_path.filter(|t| !t.is_empty()) {
+            files.push(std::path::PathBuf::from(thumb));
+        }
+        Ok(files)
+    }
+
     /// Task 1.6 — the stop-path upsert (PLAN: "status finalizing→ready").
     /// Two writes inside ONE transaction: the row first exists as
     /// `finalizing` (crash between INSERT and the UPDATE leaves an honest
@@ -762,6 +831,51 @@ mod tests {
 
     /// PLAN 1.6 verify: the upsert writes a COMPLETE row — status ready,
     /// real dims, and app-maintained timestamps — readable right back.
+    #[cfg(feature = "encode")]
+    #[test]
+    fn deletion_files_collects_media_segments_and_thumb() {
+        let (_tmp, store) = open_tmp();
+        let mut rec = finalized();
+        rec.segment_json = Some(
+            serde_json::json!([
+                { "path": "/vids/a-1.mp4", "size_bytes": 10, "duration_ms": 100 },
+                { "path": "/vids/a-2.mp4", "size_bytes": 20, "duration_ms": 200 },
+            ])
+            .to_string(),
+        );
+        rec.thumb_path = Some("/vids/a.png".into());
+        let id = store.record_finalize(&rec).unwrap();
+        let files = store.deletion_files(id).expect("files");
+        assert_eq!(
+            files,
+            vec![
+                std::path::PathBuf::from("/home/u/Videos/SSP/first-rec.mkv"),
+                std::path::PathBuf::from("/vids/a-1.mp4"),
+                std::path::PathBuf::from("/vids/a-2.mp4"),
+                std::path::PathBuf::from("/vids/a.png"),
+            ]
+        );
+        // Missing id refuses before any file ops; a recording row refuses too.
+        assert_eq!(
+            store.deletion_files(999).unwrap_err().code(),
+            "library.not_found"
+        );
+        let mut live = finalized();
+        live.path = "/vids/live.mp4".into();
+        let live_id = store.record_finalize(&live).unwrap();
+        store
+            .lock()
+            .execute(
+                "UPDATE recordings SET status = 'recording' WHERE id = ?1",
+                rusqlite::params![live_id],
+            )
+            .expect("mark recording");
+        assert_eq!(
+            store.deletion_files(live_id).unwrap_err().code(),
+            "ipc.bad_state"
+        );
+    }
+
     #[test]
     fn record_finalize_writes_a_complete_ready_row() {
         let (_, store) = open_tmp();

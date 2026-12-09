@@ -1,5 +1,11 @@
-//! RFC 6455 companion transport (API §8). Loopback TCP, same-uid peers,
-//! JSON text frames, and the same tool dispatcher as the UDS bridge.
+//! RFC 6455 companion transport (API §8). Loopback TCP, JSON text frames,
+//! and the same tool dispatcher as the UDS bridge.
+//!
+//! Audit S1 hardening: browsers are rejected at handshake (any `Origin`
+//! header, or a `Host` that is not this loopback port), at most
+//! `MAX_CLIENTS` connections are served, the handshake times out after 5 s,
+//! per-client outbound queues are bounded, and every client must present
+//! the per-run token as its first frame before any tool runs.
 //!
 //! No media bytes, no HTTP routes, no subscriptions other than the §3 topics.
 
@@ -8,10 +14,12 @@ use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::accept_async_with_config;
+use tokio_tungstenite::accept_hdr_async_with_config;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::{Message, protocol::WebSocketConfig};
 
 use super::ClientRegistry;
@@ -45,6 +53,38 @@ impl ToolInvoker for AppInvoker {
 /// abuse attempt, not a macro.
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_BATCH_CALLS: usize = 32;
+/// Audit S1: a slow-loris handshake must not hold a task open forever.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn forbidden() -> ErrorResponse {
+    // http 1.x only exposes builder() on Response<()>; build through the
+    // Builder directly (it is generic over the body type).
+    tokio_tungstenite::tungstenite::http::Response::builder()
+        .status(403)
+        .body(Some("Forbidden".to_string()))
+        .expect("static 403 response")
+}
+
+/// Audit S1 handshake gate: reject browsers outright (any `Origin`) and
+/// DNS-rebinding/host confusion (only this loopback authority is valid).
+/// Non-browser local clients send no `Origin` and the listener's own Host.
+// The Err variant is tungstenite's mandated ErrorResponse type; boxing is
+// not possible through the Callback trait, so the lint is allowed here.
+#[allow(clippy::result_large_err)]
+fn check_handshake(request: &Request, port: u16) -> Result<Response, ErrorResponse> {
+    if request.headers().contains_key("origin") {
+        return Err(forbidden());
+    }
+    let host = request
+        .headers()
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if host != format!("127.0.0.1:{port}") && host != format!("localhost:{port}") {
+        return Err(forbidden());
+    }
+    Ok(Response::new(()))
+}
 
 /// Bind ONLY the loopback interface. Factored out for the test that proves
 /// no companion listener can be reached from another host.
@@ -56,14 +96,22 @@ pub(crate) async fn serve<D: ToolInvoker>(
     listener: TcpListener,
     invoker: D,
     clients: Arc<ClientRegistry>,
+    auth_token: Arc<String>,
 ) {
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
+                if clients.count() >= super::MAX_CLIENTS {
+                    tracing::warn!(%peer, "companion connection refused: client cap reached");
+                    drop(stream);
+                    continue;
+                }
                 let invoker = invoker.clone();
                 let clients = clients.clone();
+                let auth_token = auth_token.clone();
                 tokio::spawn(async move {
-                    handle_connection(stream, invoker, clients).await;
+                    handle_connection(stream, invoker, clients, auth_token, port).await;
                     tracing::debug!(%peer, "companion connection closed");
                 });
             }
@@ -75,28 +123,43 @@ pub(crate) async fn serve<D: ToolInvoker>(
     }
 }
 
+#[allow(clippy::result_large_err)] // tungstenite Callback mandates ErrorResponse
 async fn handle_connection<D: ToolInvoker>(
     stream: TcpStream,
     invoker: D,
     clients: Arc<ClientRegistry>,
+    auth_token: Arc<String>,
+    port: u16,
 ) {
+    // Audit S1: Origin/Host gate at handshake (browsers and rebinding
+    // cannot reach the tools), then a per-run token first frame below.
     // SO_PEERCRED does not work on AF_INET sockets (it reports uid = MAX),
-    // so the §8 trust boundary is the loopback bind itself, not a uid check.
+    // so the token file (0600, same-uid readable) is the peer credential.
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME_BYTES))
         .max_frame_size(Some(MAX_FRAME_BYTES));
-    let ws: WebSocketStream<TcpStream> = match accept_async_with_config(stream, Some(config)).await
-    {
-        Ok(ws) => ws,
-        Err(err) => {
-            tracing::warn!(%err, "companion WebSocket handshake failed");
-            return;
-        }
-    };
+    let handshake = accept_hdr_async_with_config(
+        stream,
+        |req: &Request, resp: Response| check_handshake(req, port).map(|_| resp),
+        Some(config),
+    );
+    let ws: WebSocketStream<TcpStream> =
+        match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await {
+            Ok(Ok(ws)) => ws,
+            Ok(Err(err)) => {
+                tracing::warn!(%err, "companion WebSocket handshake rejected");
+                return;
+            }
+            Err(_) => {
+                tracing::warn!("companion WebSocket handshake timed out");
+                return;
+            }
+        };
 
     let (mut sink, mut source) = ws.split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = mpsc::channel::<String>(super::CLIENT_QUEUE_FRAMES);
     let id = clients.add(tx);
+    let mut authenticated = false;
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
             if sink.send(Message::Text(frame.into())).await.is_err() {
@@ -109,6 +172,25 @@ async fn handle_connection<D: ToolInvoker>(
     while let Some(message) = source.next().await {
         match message {
             Ok(Message::Text(text)) => {
+                if !authenticated {
+                    // Audit S1: the first frame MUST be the auth frame.
+                    let presented = serde_json::from_str::<Value>(text.as_ref())
+                        .ok()
+                        .filter(|v| v.get("type").and_then(Value::as_str) == Some("auth"))
+                        .and_then(|v| {
+                            v.get("token")
+                                .and_then(Value::as_str)
+                                .map(ToOwned::to_owned)
+                        });
+                    if presented.as_deref() == Some(auth_token.as_str()) {
+                        authenticated = true;
+                        clients.send(id, json!({ "type": "auth-ok" }).to_string());
+                    } else {
+                        tracing::warn!("companion client failed token auth");
+                        break;
+                    }
+                    continue;
+                }
                 let frame = dispatch(text.as_ref(), &invoker, &clients, id).await;
                 clients.send(id, frame);
             }
@@ -345,11 +427,28 @@ mod tests {
         std_listener.set_nonblocking(true).expect("nonblocking");
         let listener = TcpListener::from_std(std_listener).expect("tokio listener");
         let clients = Arc::new(ClientRegistry::default());
-        let server = tokio::spawn(serve(listener, StubInvoker, clients.clone()));
+        let server = tokio::spawn(serve(
+            listener,
+            StubInvoker,
+            clients.clone(),
+            Arc::new("test-token".to_string()),
+        ));
 
         let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}"))
             .await
             .expect("local WS handshake");
+
+        // Audit S1: the first frame must carry the per-run token.
+        socket
+            .send(Message::Text(
+                json!({ "type": "auth", "token": "test-token" })
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .expect("send auth");
+        let auth = reply(&mut socket).await;
+        assert_eq!(auth["type"], "auth-ok");
 
         socket
             .send(Message::Text(
@@ -405,6 +504,84 @@ mod tests {
         assert_eq!(event["topic"], "recording/tick");
         assert_eq!(event["payload"]["elapsedMs"], 1000);
 
+        server.abort();
+    }
+
+    async fn raw_handshake_response(port: u16, host: &str, extra: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("raw connect");
+        let request = format!(
+            "GET / HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n"
+        );
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .expect("write request");
+        let mut buf = [0u8; 512];
+        let n = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut buf))
+            .await
+            .expect("handshake response in time")
+            .expect("read response");
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    }
+
+    async fn spawn_test_server() -> (u16, tokio::task::JoinHandle<()>) {
+        let std_listener = bind_loopback(0).expect("ephemeral loopback port");
+        let port = std_listener.local_addr().expect("bound address").port();
+        std_listener.set_nonblocking(true).expect("nonblocking");
+        let listener = TcpListener::from_std(std_listener).expect("tokio listener");
+        let server = tokio::spawn(serve(
+            listener,
+            StubInvoker,
+            Arc::new(ClientRegistry::default()),
+            Arc::new("test-token".to_string()),
+        ));
+        (port, server)
+    }
+
+    #[tokio::test]
+    async fn handshake_with_origin_header_is_rejected_403() {
+        let (port, server) = spawn_test_server().await;
+        let resp = raw_handshake_response(
+            port,
+            &format!("127.0.0.1:{port}"),
+            "Origin: https://evil.example\r\n",
+        )
+        .await;
+        assert!(resp.contains("403"), "unexpected response: {resp}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn handshake_with_foreign_host_is_rejected_403() {
+        let (port, server) = spawn_test_server().await;
+        let resp = raw_handshake_response(port, "evil.example:8765", "").await;
+        assert!(resp.contains("403"), "unexpected response: {resp}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn client_without_token_is_closed_before_any_tool_runs() {
+        let (port, server) = spawn_test_server().await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}"))
+            .await
+            .expect("handshake itself is allowed pre-auth");
+        socket
+            .send(Message::Text(
+                json!({ "type": "tools/list", "id": 1 }).to_string().into(),
+            ))
+            .await
+            .expect("send unauthenticated frame");
+        // Server must close without answering the tool call.
+        let next = tokio::time::timeout(Duration::from_secs(2), socket.next()).await;
+        let closed = matches!(next, Err(_) | Ok(None) | Ok(Some(Err(_))))
+            || matches!(next, Ok(Some(Ok(Message::Close(_)))));
+        assert!(
+            closed,
+            "unauthenticated client must be disconnected, got: {next:?}"
+        );
         server.abort();
     }
 

@@ -1,4 +1,4 @@
-/* Contract mirror of API.md v1.13.0 — the webview half of ARCHITECTURE §2's
+/* Contract mirror of API.md v1.15.0 — the webview half of ARCHITECTURE §2's
    `types/ipc.ts` ↔ `src-tauri/ipc/` pairing (TESTING §1 P1: #1 breakage risk).
    JSON-projection law (API §5.2): Rust truth is a superset — consumers must
    tolerate unknown/additional fields; this file pins the webview's subset.
@@ -6,7 +6,7 @@
 
    `ipcContract` pins the whole contract (API §5.1); the Rust twin is
    `ipc/commands.rs::IPC_CONTRACT_VERSION`. Bump both, and API.md, together. */
-export const IPC_CONTRACT_VERSION = "1.13.0";
+export const IPC_CONTRACT_VERSION = "1.15.0";
 
 /* ---------- §1 Standard Error Format ---------- */
 
@@ -182,6 +182,19 @@ export interface ModuleEntry {
   enabled: boolean;
   /** 14.1: persisted dynamic-property overrides (param name → number | bool). */
   params?: Record<string, number | boolean>;
+  /** Audit Phase 3: SHA-256 trust pins (file name → hex), recorded on enable. */
+  pins?: Record<string, string>;
+  /** Audit Phase 3 (view-only): trust/load refusal reason for this dir. */
+  error?: string | null;
+  /** Audit Phase 3 (view-only): files with current hashes + trust state. */
+  files?: ModuleFileView[];
+}
+
+/** Audit Phase 3: one trusted-directory `.so` (Rust `ModuleFileView`). */
+export interface ModuleFileView {
+  name: string;
+  sha256: string;
+  trusted: boolean;
 }
 
 /** 14.1: one dynamic property of a loaded module (Rust `ModuleParamView`). */
@@ -199,6 +212,10 @@ export interface ModuleView {
   dir: string;
   enabled: boolean;
   params: ModuleParamView[];
+  /** Audit Phase 3: trust refusal / metadata-load timeout reason, else null. */
+  error: string | null;
+  /** Audit Phase 3: directory files with current SHA-256 + trust state. */
+  files: ModuleFileView[];
 }
 
 /** Partial-merge payload for settings_set — any subset of sections. */
@@ -500,8 +517,14 @@ export interface LibraryGetReply {
 }
 
 /** Task 5.2 — `library_delete` reply (API §2.4). */
+export type LibraryDeleteMode = "trash" | "library";
+
 export interface LibraryDeleteReply {
   ok: boolean;
+  /** Audit Phase 4: bytes moved to trash (0 for library-only deletes). */
+  freedBytes?: number;
+  /** Audit Phase 4: true when media files were moved to trash. */
+  trashed?: boolean;
 }
 
 export interface SourceLostEvt {
@@ -606,4 +629,6 @@ export interface BroadcastStatus {
   elapsedMs: number;
   bitrateKbps: number | null;
   droppedFrames: number | null;
+  /** Audit B2: typed publish-failure reason (stream.auth/dns/tls/refused/connect_failed), null unless failed. */
+  reason: string | null;
 }

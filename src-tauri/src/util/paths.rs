@@ -13,7 +13,7 @@ const APP_SUBDIR: &str = "screen-studio-pro";
 /// contract pins this name (API §2.3/§2.6 show `~/Videos/SSP`).
 const RECORDINGS_SUBDIR: &str = "SSP";
 
-fn home_dir() -> PathBuf {
+pub(crate) fn home_dir() -> PathBuf {
     // Linux session always defines HOME; fall back to / for safety, never panic.
     std::env::var_os("HOME")
         .map(PathBuf::from)

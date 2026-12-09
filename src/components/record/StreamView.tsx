@@ -107,6 +107,11 @@ export default function StreamView({ broadcast }: { broadcast: ReturnType<typeof
                 value={endpoint}
                 onChange={(e) => setEndpoint(e.target.value)}
               />
+              {endpoint.startsWith("rtmp://") && (
+                <span className="mt-1 block text-label text-[var(--amber)]">
+                  Plaintext RTMP — your stream key is sent unencrypted. Prefer an rtmps:// endpoint.
+                </span>
+              )}
             </label>
             <label className="block">
               Stream key
@@ -148,7 +153,9 @@ export default function StreamView({ broadcast }: { broadcast: ReturnType<typeof
             {recording !== "idle"
               ? "Stop recording to broadcast."
               : status?.phase === "failed"
-                ? "Connection failed. Check the server and key, then try again."
+                ? status.reason
+                  ? `Connection failed (${status.reason}). Check the server and key, then try again.`
+                  : "Connection failed. Check the server and key, then try again."
                 : (status?.phase ?? "Publisher unavailable")}
           </p>
           {active && (

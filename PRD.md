@@ -1,6 +1,6 @@
 # PRD — ScreenStudio Pro
 
-**Status:** Beta v0.1 (`0.1.0-beta.8` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-08
+**Status:** Beta v0.1 (`0.1.0-beta.9` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-09
 
 ---
 
@@ -93,7 +93,7 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 | M12 | Quick-record hotkey             | Via xdg-desktop-portal GlobalShortcuts where available; tray icon fallback                                                        |
 | M13 | Recording indicator             | if compositor exposes the Wayland screenshot/screen-recording indicator, stay consistent with it; never MIMIC system UI otherwise |
 | M14 | Library/recent recordings panel | Thumbnail grid of past recordings with basic file metadata, open-in-file-manager                                                  |
-| M15 | Live broadcasting | Publish to a custom RTMP/RTMPS receiver, show connection status, retry and stop. |
+| M15 | Live broadcasting               | Publish to a custom RTMP/RTMPS receiver, show connection status, retry and stop.                                                  |
 
 ### V2 — Should-Have (right after shippable)
 
@@ -276,7 +276,7 @@ Development and release progression follow three strict lifecycle tiers:
 ### 10.1 Alpha Foundation (Phases 0 – 9)
 
 - **Focus:** Vertical recording foundation, Wayland portal capture (`ashpd`), lock-free SPSC frame ring, x264 software encoder, floating HUD window, Camera PiP, Library with thumbnails, **final locked Linear UI (`DESIGN.md v6.1`)**, Starship Control UDS bridge runtime wiring (Phase 8), and container crash-resilience with native hybrid MP4 (`hybrid_mp4`) and isolated subprocess muxing (`ssp-mux`) (Phase 9).
-- **Current App Version:** `0.1.0-beta.8` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
+- **Current App Version:** `0.1.0-beta.9` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
 - **Exit Criteria:** Zero corrupted recordings under force-kill stress testing; automated release artifacts (exclusively `.deb`, `.rpm`, `.pkg.tar.zst` via `nfpm`, plus `SHA256SUMS`) pass clean-container CI smoke tests.
 
 ### 10.2 Strict Beta Releases (Phases 10 – 14)

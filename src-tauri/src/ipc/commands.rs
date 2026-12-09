@@ -9,9 +9,6 @@ use crate::capture::CaptureHandle;
 use crate::library::LibraryHandle;
 use crate::settings::SettingsStore;
 use crate::util::error::{CoreError, IpcError};
-use ashpd::desktop::global_shortcuts::{
-    BindShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut,
-};
 /* #[tauri::command] handlers — thin per ARCHITECTURE §2: validate → delegate.
 0.6 brought the handshake + capability probe; 0.7 adds `settings_get/set`
 (API §2.6) over the TOML store. Command names are the `cmd://` verbs of
@@ -19,7 +16,7 @@ API.md §2 minus the prefix. */
 
 /// The pinned IPC contract version — API §5.1: versioned as a whole; the
 /// webview carries the same constant in `types/ipc.ts` and gates boot on it.
-pub const IPC_CONTRACT_VERSION: &str = "1.13.0";
+pub const IPC_CONTRACT_VERSION: &str = "1.15.0";
 
 /// `cmd://ipc_hello` — minimal handshake returning the contract version.
 #[derive(Debug, Clone, Serialize)]
@@ -328,11 +325,33 @@ struct ModuleParamView {
 #[cfg(feature = "encode")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ModuleFileView {
+    name: String,
+    sha256: String,
+    trusted: bool,
+}
+
+#[cfg(feature = "encode")]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ModuleView {
     dir: String,
     enabled: bool,
     params: Vec<ModuleParamView>,
+    /// Audit Phase 3: trust refusal / load-timeout reason for this dir
+    /// (null when the directory loaded cleanly). Additive field.
+    error: Option<String>,
+    /// Audit Phase 3: trusted-directory `.so` files with their current
+    /// SHA-256 and whether a recorded pin matches. Additive field.
+    files: Vec<ModuleFileView>,
 }
+
+/// Audit B4: timeout for loading module metadata off the IPC thread. A
+/// hanging `dlopen`/`init` in a worker thread cannot be killed, but the
+/// reply must not block the UI forever — on timeout the directory
+/// reports an error and no params.
+#[cfg(feature = "encode")]
+const MODULE_METADATA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[cfg(feature = "encode")]
 #[tauri::command]
@@ -343,16 +362,61 @@ pub fn modules_list(store: State<'_, Mutex<SettingsStore>>) -> Result<Value, Ipc
     modules_view(store.get()).map_err(|err| err.to_ipc())
 }
 
+/// Load one directory's parameter specs on a worker thread with a
+/// timeout (audit B4). Returns (specs, error).
+#[cfg(feature = "encode")]
+fn load_module_specs(
+    dir: &std::path::Path,
+    pins: &std::collections::BTreeMap<String, String>,
+) -> (Vec<crate::capture::module::ParamSpec>, Option<String>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = dir.to_path_buf();
+    let pins = pins.clone();
+    std::thread::spawn(move || {
+        let specs: Vec<crate::capture::module::ParamSpec> =
+            crate::capture::module::load_dir(&dir, &pins)
+                .iter()
+                .flat_map(|h| h.params())
+                .collect();
+        let _ = tx.send(specs);
+    });
+    match rx.recv_timeout(MODULE_METADATA_TIMEOUT) {
+        Ok(specs) => (specs, None),
+        Err(_) => (Vec::new(), Some("module metadata load timed out".into())),
+    }
+}
+
 /// Pure builder for [`modules_list`] (split out so it is unit-testable without
-/// a Tauri `State`). Loads each enabled registry directory and seeds values
-/// from the persisted overrides.
+/// a Tauri `State`). Trust-inspects each enabled directory (audit S2 —
+/// hashing only, no dlopen for the file list), then loads parameter
+/// specs off-thread with a timeout (audit B4) and seeds values from the
+/// persisted overrides. Load failures are non-fatal per directory: the
+/// reply carries `error` instead of failing the whole list.
 #[cfg(feature = "encode")]
 pub(crate) fn modules_view(settings: &crate::settings::Settings) -> Result<Value, CoreError> {
     let mut out: Vec<ModuleView> = Vec::new();
     for entry in settings.modules.iter().filter(|e| e.enabled) {
+        let dir = std::path::Path::new(&entry.dir);
+        let (files, error) = match crate::capture::module::fingerprint_dir(dir) {
+            Ok(map) => {
+                let view_files: Vec<ModuleFileView> = map
+                    .iter()
+                    .map(|(name, hash)| ModuleFileView {
+                        name: name.clone(),
+                        sha256: hash.clone(),
+                        trusted: entry.pins.get(name) == Some(hash),
+                    })
+                    .collect();
+                (view_files, None)
+            }
+            Err(reason) => (Vec::new(), Some(reason)),
+        };
         let mut params: Vec<ModuleParamView> = Vec::new();
-        for handle in crate::capture::module::load_dir(std::path::Path::new(&entry.dir)) {
-            for spec in handle.params() {
+        let mut error = error;
+        if error.is_none() {
+            let (specs, load_error) = load_module_specs(dir, &entry.pins);
+            error = load_error;
+            for spec in specs {
                 let kind = match spec.kind {
                     crate::capture::module::ParamKind::Int => "int",
                     crate::capture::module::ParamKind::Bool => "bool",
@@ -377,6 +441,8 @@ pub(crate) fn modules_view(settings: &crate::settings::Settings) -> Result<Value
             dir: entry.dir.clone(),
             enabled: entry.enabled,
             params,
+            error,
+            files,
         });
     }
     serde_json::to_value(out).map_err(|err| {
@@ -932,7 +998,7 @@ pub async fn recording_add_chapter(
 #[tauri::command]
 pub async fn shortcuts_apply(
     bindings: Vec<ShortcutBinding>,
-    _app: tauri::AppHandle,
+    app: tauri::AppHandle,
     store: State<'_, Mutex<SettingsStore>>,
 ) -> Result<Value, IpcError> {
     // Persist shortcuts to settings store.
@@ -961,68 +1027,29 @@ pub async fn shortcuts_apply(
         .apply_patch(&patch)
         .map_err(|err| err.to_ipc())?;
 
-    // Register via GlobalShortcuts portal.
-    let global_shortcuts = GlobalShortcuts::new().await.map_err(|err| {
-        CoreError::portal(
-            "portal.unavailable",
-            false,
-            format!("Global shortcuts portal unavailable: {err}"),
+    // Audit G1/B3: the portal session lives in ShortcutService (managed
+    // state) and its Activated stream routes through app_state::dispatch
+    // like the tray. Dropping the session here (the old code) killed the
+    // bindings the moment this command returned.
+    let granted = app
+        .state::<crate::shortcuts::ShortcutService>()
+        .bind(
+            app.clone(),
+            bindings
+                .iter()
+                .map(|b| (b.action.clone(), b.combo.clone()))
+                .collect(),
         )
-        .to_ipc()
-    })?;
-
-    let session = global_shortcuts
-        .create_session(Default::default())
         .await
-        .map_err(|err| {
-            CoreError::portal(
-                "portal.unavailable",
-                false,
-                format!("Global shortcuts session creation failed: {err}"),
-            )
-            .to_ipc()
-        })?;
+        .map_err(|err| err.to_ipc())?;
 
-    let requested: Vec<NewShortcut> = bindings
-        .iter()
-        .map(|b| NewShortcut::new(&b.action, &b.action).preferred_trigger(b.combo.as_str()))
-        .collect();
-
-    let options = BindShortcutsOptions::default();
-
-    let request = global_shortcuts
-        .bind_shortcuts(&session, &requested, None, options)
-        .await
-        .map_err(|err| {
-            CoreError::portal(
-                "portal.unavailable",
-                false,
-                format!("Global shortcuts bind request failed: {err}"),
-            )
-            .to_ipc()
-        })?;
-
-    let granted: Vec<Shortcut> = request
-        .response()
-        .map_err(|err| {
-            CoreError::portal(
-                "portal.unavailable",
-                false,
-                format!("Global shortcuts bind response failed: {err}"),
-            )
-            .to_ipc()
-        })?
-        .shortcuts()
-        .to_vec();
-
-    let granted_ids: Vec<String> = granted.iter().map(|s| s.id().to_string()).collect();
     let denied: Vec<String> = bindings
         .iter()
-        .filter(|b| !granted_ids.contains(&b.action))
+        .filter(|b| !granted.contains(&b.action))
         .map(|b| b.action.clone())
         .collect();
 
-    Ok(serde_json::json!({ "granted": granted_ids, "denied": denied }))
+    Ok(serde_json::json!({ "granted": granted, "denied": denied }))
 }
 
 /// Shortcut binding payload (API §2.7).
@@ -1173,10 +1200,25 @@ pub async fn library_get(
 #[allow(dead_code)]
 pub async fn library_delete(
     id: i64,
+    mode: Option<String>,
     library: State<'_, crate::library::LibraryHandle>,
 ) -> Result<Value, IpcError> {
-    library.library_delete(id)?;
-    Ok(serde_json::json!({ "ok": true }))
+    // Audit Phase 4: "trash" (default in the UI) moves media+segments+
+    // thumbnail to the desktop trash, then soft-deletes the row;
+    // "library" (omitted = back-compat) only soft-deletes the row.
+    match mode.as_deref() {
+        None | Some("library") => {
+            library.library_delete(id)?;
+            Ok(serde_json::json!({ "ok": true, "freedBytes": 0, "trashed": false }))
+        }
+        Some("trash") => {
+            let files = library.deletion_files(id)?;
+            let freed = crate::util::trash::trash_paths(&files)?;
+            library.library_delete(id)?;
+            Ok(serde_json::json!({ "ok": true, "freedBytes": freed, "trashed": true }))
+        }
+        Some(_) => Err(CoreError::ipc("ipc.bad_state", false, "Unknown delete mode.").to_ipc()),
+    }
 }
 
 #[cfg(test)]
@@ -1215,6 +1257,7 @@ mod tests {
             dir: "/nonexistent/libsspmod_x.so".into(),
             enabled: true,
             params: Default::default(),
+            pins: Default::default(),
         }];
         let v = modules_view(&settings).expect("modules view");
         let arr = v.as_array().expect("array");

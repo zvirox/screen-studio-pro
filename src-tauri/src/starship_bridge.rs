@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tauri::Manager;
 
+use crate::ipc::events::topic;
 use crate::util::error::CoreError;
 
 const APP_ID: &str = "ssp";
@@ -197,7 +198,7 @@ pub async fn invoke_tool(
         });
         tasks.truncate(100);
     }
-    let _ = tauri::Emitter::emit(app, "companion-history-changed", id);
+    let _ = tauri::Emitter::emit(app, topic::COMPANION_HISTORY_CHANGED, id);
     let result = dispatch_tool(name, params, app).await;
     if let Some(task) = TASKS
         .lock()
@@ -216,7 +217,7 @@ pub async fn invoke_tool(
             }
         }
     }
-    let _ = tauri::Emitter::emit(app, "companion-history-changed", id);
+    let _ = tauri::Emitter::emit(app, topic::COMPANION_HISTORY_CHANGED, id);
     result
 }
 

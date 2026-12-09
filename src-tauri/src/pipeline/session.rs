@@ -2700,10 +2700,13 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
         handle.force_encoder("x264");
         let module_dir = tempfile::tempdir().expect("module dir");
         build_module_fixture(module_dir.path(), "invert", MODULE_INVERT_SRC);
+        let pins =
+            crate::capture::module::fingerprint_dir(module_dir.path()).expect("fixture pins");
         handle.force_modules(vec![crate::settings::ModuleEntry {
             dir: module_dir.path().display().to_string(),
             enabled: true,
             params: Default::default(),
+            pins,
         }]);
         let bus = Arc::new(FrameBus::new(8));
         let dir = tempfile::tempdir().expect("tmp dir");
@@ -5543,6 +5546,61 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
     /// probe. A true take/lifecycle leak keeps climbing even after the
     /// trim — that is what fails. The raw spread is logged as the
     /// fragmentation number.
+    /// Phase 5 (audit 2026-12-09): ONE continuous 60-minute hardware-path
+    /// take for the PRD §8 duration gate (<50 ms A/V drift, <150 MB RSS,
+    /// <0.5% steady drops over the full span). Manual/ignored — never CI.
+    ///   cargo test --release --lib long_take_60min -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn long_take_60min_drift_rss_and_drops_meet_prd() {
+        let m = run_measured_take(
+            1920,
+            1080,
+            Duration::from_secs(3600),
+            Duration::from_secs(1),
+        );
+        println!(
+            "long60: total pushed={} dropped={} rate={:.3}% · steady dropped={}/{} rate={:.3}%              · stop_ms={} duration_ms={} size_bytes={} av_drift={:?} µs · rss_hwm={:?} KiB",
+            m.total_pushed,
+            m.total_dropped,
+            m.total_rate() * 100.0,
+            m.steady_dropped(),
+            m.steady_attempted(),
+            m.steady_rate() * 100.0,
+            m.stop_ms,
+            m.duration_ms,
+            m.size_bytes,
+            m.drift_us,
+            peak_rss_kib(),
+        );
+        assert!(
+            m.duration_ms > 3_500_000,
+            "take must span ~60 min of frames, got {} ms",
+            m.duration_ms
+        );
+        if m.is_hardware {
+            assert!(
+                m.steady_rate() < 0.005,
+                "steady dropped-frame rate {:.3}% breaches PRD §8 0.5%",
+                m.steady_rate() * 100.0
+            );
+            if let Some(drift) = m.drift_us {
+                assert!(
+                    drift < 50_000,
+                    "A/V drift {} µs breaches PRD §8 50 ms over 60 min",
+                    drift
+                );
+            }
+            if let Some(kib) = peak_rss_kib() {
+                assert!(
+                    kib < 150 * 1024,
+                    "peak RSS {} KiB breaches PRD §8 150 MB",
+                    kib
+                );
+            }
+        }
+    }
+
     #[test]
     #[ignore]
     fn soak_repeated_takes_hold_rss_flat() {

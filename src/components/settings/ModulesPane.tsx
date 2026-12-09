@@ -69,22 +69,46 @@ export default function ModulesPane() {
     <section>
       <p className="mt-2 max-w-md text-body-sm text-ink-secondary">
         Dynamic video filters loaded from the enabled module directories. Adjust a parameter to
-        persist it; values are snapshotted when a recording starts. Add or remove directories in
-        the settings file.
+        persist it; values are snapshotted when a recording starts. Add or remove directories in the
+        settings file. Enabling a directory records SHA-256 trust pins for its files; a file whose
+        hash changes stops loading until it is trusted again.
       </p>
 
       {loading && modules.length === 0 ? (
         <p className="mt-6 text-body-sm text-ink-secondary">Loading modules…</p>
       ) : modules.length === 0 ? (
         <p className="mt-6 max-w-md text-body-sm text-ink-secondary">
-          No enabled modules. Add a directory to the modules registry in the settings file to load
-          a filter.
+          No enabled modules. Add a directory to the modules registry in the settings file to load a
+          filter.
         </p>
       ) : (
         <div className="mt-6 flex flex-col gap-6">
           {modules.map((module) => (
             <div key={module.dir} className="rounded-md border border-subtle bg-raised p-4">
-              <h2 className="min-w-0 wrap-anywhere font-mono text-mono-sm text-ink">{module.dir}</h2>
+              <h2 className="min-w-0 wrap-anywhere font-mono text-mono-sm text-ink">
+                {module.dir}
+              </h2>
+              {module.error ? (
+                <p className="mt-2 text-label text-error" role="alert">
+                  {module.error}
+                </p>
+              ) : null}
+              {module.files && module.files.length > 0 ? (
+                <ul className="mt-2 flex flex-col gap-1" aria-label={`Files in ${module.dir}`}>
+                  {module.files.map((file) => (
+                    <li
+                      key={file.name}
+                      className="flex items-center justify-between gap-2 font-mono text-label text-ink-secondary"
+                    >
+                      <span className="min-w-0 truncate">{file.name}</span>
+                      <span className="shrink-0">
+                        sha256 {file.sha256.slice(0, 8)}… ·{" "}
+                        {file.trusted ? "Trusted" : "Not trusted"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {module.params.length === 0 ? (
                 <p className="mt-2 text-label text-ink-secondary">No parameters.</p>
               ) : (

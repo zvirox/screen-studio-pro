@@ -15,8 +15,8 @@ jobs:
   validate-lock:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
       - name: Lockfile consistency
         run: cargo metadata --locked --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
 
@@ -29,7 +29,7 @@ jobs:
   boot-smoke:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Tauri system dependencies
         run: |
           sudo apt-get update
@@ -38,9 +38,9 @@ jobs:
             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
             libswresample-dev libavdevice-dev libavfilter-dev \
             libpipewire-0.3-dev libasound2-dev pkg-config ffmpeg
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
       - name: Boot IPC smoke (handler coexistence guards)
@@ -49,7 +49,7 @@ jobs:
 
   release:
     needs: [validate-lock, boot-smoke]
-    uses: zvirox/release-workflows/.github/workflows/linux-release.yml@v1
+    uses: zvirox/release-workflows/.github/workflows/linux-release.yml@6736ab3d2b43bf366b4bc0ea0e1e6810a581e263 # v1
     with:
       app_name: ${{ github.event.repository.name }}
       runs_on: ubuntu-24.04
@@ -63,4 +63,9 @@ jobs:
       build_cmd: cargo build --release --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml --target-dir target
       binary_path: target/release/screen-studio-pro
       nfpm_config: packaging/nfpm.yaml
-    secrets: inherit
+    # Explicit secrets only (audit S5): the reusable workflow references
+    # exactly these three; `inherit` would leak every repo secret to it.
+    secrets:
+      SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+      SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+      SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}

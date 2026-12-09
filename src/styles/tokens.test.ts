@@ -67,17 +67,29 @@ describe("Feature 1: Linear Design Tokens & Surface System (Tier 1)", () => {
 
   it("F1-T1-02: defines the shared series palette, the Burgundy accent and the recording red", () => {
     expect(
-      ["--blue", "--sky", "--sky-text", "--amber", "--red", "--red-text", "--chip-sky", "--chip-red"].every(
-        (name) => hasToken(themeCss, name),
-      ),
+      [
+        "--blue",
+        "--sky",
+        "--sky-text",
+        "--amber",
+        "--red",
+        "--red-text",
+        "--chip-sky",
+        "--chip-red",
+      ].every((name) => hasToken(themeCss, name)),
     ).toBe(true);
     // Green and teal are removed from the shared palette.
     expect(hasToken(themeCss, "--green")).toBe(false);
     expect(hasToken(themeCss, "--teal")).toBe(false);
     expect(
-      ["--primary", "--primary-hover", "--primary-fg", "--primary-text", "--primary-tint", "--primary-border"].every(
-        (name) => hasToken(accentCss, name),
-      ),
+      [
+        "--primary",
+        "--primary-hover",
+        "--primary-fg",
+        "--primary-text",
+        "--primary-tint",
+        "--primary-border",
+      ].every((name) => hasToken(accentCss, name)),
     ).toBe(true);
     expect(hasToken(recordingCss, "--rec-red")).toBe(true);
   });
@@ -123,11 +135,11 @@ describe("Feature 1: Linear Design Tokens & Surface System (Tier 1)", () => {
     ).toBe(true);
   });
 
-  it("F1-T1-06: carries DESIGN.md v6.2 provenance and self-hosted Inter font face", () => {
-    expect(css).toMatch(/\/\*\s*DESIGN\.md v6\.2\s*\*\//);
-    expect(css).toContain("Provenance: DESIGN.md v6.2");
+  it("F1-T1-06: carries DESIGN.md v7.5 provenance and self-hosted Inter font face", () => {
+    expect(css).toMatch(/\/\*\s*DESIGN\.md v7.5\s*\*\//);
+    expect(css).toContain("Provenance: DESIGN.md v7.5");
     expect(css).toContain('font-family: "Inter";');
-    expect(css).toContain("--font-sans: \"Inter\", system-ui, -apple-system, sans-serif;");
+    expect(css).toContain('--font-sans: "Inter", system-ui, -apple-system, sans-serif;');
   });
 });
 
@@ -143,9 +155,11 @@ describe("Feature 1: Linear Design Tokens & Accessibility (Tier 2 Boundary & Edg
     const dark = themeCss.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     const light = themeCss.match(/:root,\s*\[data-theme="light"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     const darkAccent = accentCss.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    const lightAccent = accentCss.match(/:root,\s*\[data-theme="light"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const lightAccent =
+      accentCss.match(/:root,\s*\[data-theme="light"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     const darkRecording = recordingCss.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    const lightRecording = recordingCss.match(/:root,\s*\[data-theme="light"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const lightRecording =
+      recordingCss.match(/:root,\s*\[data-theme="light"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     const token = (block: string, name: string) =>
       block.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6});`))?.[1];
 
@@ -205,8 +219,12 @@ describe("Feature 1: Linear Design Tokens & Accessibility (Tier 2 Boundary & Edg
     expect(getContrastRatio(token(light, "--red-text")!, lightChipRed)).toBeGreaterThanOrEqual(4.5);
 
     // Recording red (live dot / timer)
-    expect(getContrastRatio(token(darkRecording, "--rec-red")!, darkBg)).toBeGreaterThanOrEqual(4.5);
-    expect(getContrastRatio(token(lightRecording, "--rec-red")!, lightBg)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(token(darkRecording, "--rec-red")!, darkBg)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(getContrastRatio(token(lightRecording, "--rec-red")!, lightBg)).toBeGreaterThanOrEqual(
+      4.5,
+    );
 
     // Close button hover
     expect(getContrastRatio(darkText, token(dark, "--close-hover")!)).toBeGreaterThanOrEqual(3.0);

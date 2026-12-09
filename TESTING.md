@@ -242,18 +242,21 @@ Run on: KDE Plasma Wayland (tested baseline), Arch + Hyprland, Fedora, plus niri
 
 **Install & packaging (`nfpm` — `.deb` / `.rpm` / `.pkg.tar.zst`)**
 
-- [x] Local `cargo metadata --locked` consistency check passes; `ci.yml` runs it on every main commit and `release.yml` gates the reusable packaging workflow on it (first tagged release exercising the gate is still pending)
-- [x] Phase 14.2 automated companion gates: loopback-only bind (no WAN address), real local WebSocket handshake + `tools/list` + two-call batch + subscribed `recording/tick` event frame, fail-fast batch bounds (1–32 calls), §1 error shape, and settings `remote` defaults/validation. UDS §7 same-uid check unchanged; WS has no uid check (AF_INET has no `SO_PEERCRED`) — documented trust boundary.
+- [x] Local `cargo metadata --locked` consistency check passes; `ci.yml` runs it on every main commit and `release.yml` gates the reusable packaging workflow on it (exercised by the beta.7 and beta.8 tag runs)
+- [x] Phase 14.2 automated companion gates: loopback-only bind (no WAN address), real local WebSocket handshake + `tools/list` + two-call batch + subscribed `recording/tick` event frame, fail-fast batch bounds (1–32 calls), §1 error shape, and settings `remote` defaults/validation. UDS §7 same-uid check unchanged; WS has no uid check (AF_INET has no `SO_PEERCRED`); trust boundary is loopback + Origin/Host rejection + per-run token (audit S1).
+- [x] Audit Phase 4 delete gates: trash-mode delete moves media+segments+thumbnail to XDG Trash with freed-bytes accounting (missing files are no-ops), library-only mode leaves files untouched, recording rows refuse both modes, collision suffixes in Trash.
+- [x] Audit Phase 3 module-safety gates: world-writable/symlinked module dirs refused, unpinned and hash-changed `.so` files refused (fail-closed), `ParamSpec` null-name/inverted-range rejection, fixture cdylib still loads+processes with recorded pins.
+- [x] Audit Phase 1 security gates: WS handshake with `Origin` → 403, foreign `Host` → 403, first-frame token required (unauthenticated client closed before any tool), bounded-queue overflow policy (meters drop, other topics disconnect), HUD capability minimality (`hud.json` lacks create-webview/dialog/destroy), explicit release secrets + SHA-pinned actions, `cargo audit` job.
 - [x] Phase 14.2 live companion proof (2026-12-08, packaged beta.7): external Node WebSocket client against `127.0.0.1:8765` — six tools listed, real status snapshot, two-call batch both `ok`, unknown tool → `ipc.unknown_command`, `recording/tick` subscribe acked (`PASS`, exit 0; listener confirmed loopback-only via `ss`). Still human-gated: `start_recording` batch leg (portal consent) and a live tick frame during a take.
 - [ ] Clean-container install/uninstall verification across Ubuntu `.deb`, Fedora `.rpm`, and Arch `.pkg.tar.zst` (desktop entry, icon, launcher)
 - [ ] Fresh profile `install → first saved file` timed (<60s target, PRD G3)
-- [x] About pane dynamically displays `tauri.conf.json` version and `ipcContract` (`1.6.0`)
+- [x] About pane dynamically displays `tauri.conf.json` version and `ipcContract` (pinned mirror in `types/ipc.ts`)
 
 **Recording core & audio**
 
 - [x] Monitor recording + KDE portal consent + ffprobe playable MKV/MP4 + SQLite `library.db` row (live KDE verified)
 - [x] Pause/resume live take excludes paused time & audio A/B mute verified on KDE (Phase 2 live gates, 2026-11-17)
-- [x] MKV crash-tolerance verified automatically (`mem::forget` / `avio_flush` ffprobe test); Phase 9.2 `ssp-mux` EOF finalization + `ChildStdin`-drop simulation green — real killed-parent `SIGKILL` gate still pending (not claimed)
+- [x] MKV crash-tolerance verified automatically (`mem::forget` / `avio_flush` ffprobe test); Phase 9.2 `ssp-mux` EOF finalization + `ChildStdin`-drop simulation green — automated killed-parent `SIGKILL` proof passes (see the Phase 9 gate line below); `mpv` full-seek playback remains the human gate
 - [x] DESIGN v7.0 shell gates: sidebar collapse persistence, workspace/menu navigation to settings sections, vertical LED meter rendering from `recording/meters`, stats-rail sparklines/RSS from `recording/stats` (API 1.12.0), compact stacking, and `check:linear` under the v7.0 geometry law.
 - [x] Phase 9.3 automated gates: native chapter tags via `ffprobe -show_chapters`, two gapless probeable segments with ordered `segment_json`, settings threshold bounds, and IPC 1.8.0 contract parity (contract now 1.11.0 after the beta.5 documentation sync, Phase 14.2's loopback bridge, and Phase 14.1 routing + properties UI).
 - [x] Phase 9 automated SIGKILL gate: `sigkill_parent_leaves_probeable_file` re-execs the test harness, kills the real parent with `kill -9`, and ffprobes the orphaned `ssp-mux` child's finalized file. `mpv` full-seek playback remains a human gate.
@@ -266,5 +269,6 @@ Run on: KDE Plasma Wayland (tested baseline), Arch + Hyprland, Fedora, plus niri
 - [x] Unified Linear UI lock passes `npm run check:linear` (zero blur, translucency, dark-mode shadows, macOS CSD dots, pill clutter, or raw component hex)
 - [x] Dark & Light theme verification across Record / Library / Settings at `1280×800` and `1024×640` with zero horizontal overflow
 - [x] `prefs_set` / settings TOML roundtrip, focus outlines, reduced-motion rules, and human-only `CoreError::*` `userMessage` audit (verified in Vitest + inspection)
-- [ ] Live 30-min 1080p60 HW-encoder soak + 60-min A/V drift take meeting PRD §8 (<150 MB RSS, <0.5% dropped frames, <50 ms drift) — 5 s perf passes, long-duration qualification still manual
+- [x] Repeated-take 30-min memory soak on VAAPI (2026-12-08: 30×60 s, 0.0019% steady drops, drift ~10.7 ms/take flat, post-trim RSS 88–139 MiB falling trend, threads flat at 2)
+- [x] Single continuous 60-min take on VAAPI/Intel (2026-12-09, audit Phase 5): duration 3,600,006 ms, steady drops 0/215,955 (0.000%), A/V drift 10,667 µs (~10.7 ms < 50 ms), peak RSS 151,508 KiB (~148 MiB < 150 MB) — PRD §8 met on Intel/VAAPI; NVENC leg still needs NVIDIA hardware
 - [ ] Screen-reader smoke test and native HUD webview focus pass across Wayland compositors

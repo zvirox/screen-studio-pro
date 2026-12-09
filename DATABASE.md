@@ -132,6 +132,7 @@ SQLite has **no RLS** — be honest in code and docs: access control happens at 
 2. **Role split at the connection level:** pipeline connection = writer only; library-view command handlers use the reader connection (no accidental `INSERT` from UI code — enforced by module architecture, not a SQL grant).
 3. **Statement hygiene:** all queries are parameterized (`rusqlite` `params!`); no string-built SQL anywhere (a review-blocker).
 4. **Integrity-first:** `PRAGMA foreign_keys = ON` (futureproof for a possible child table), `PRAGMA busy_timeout = 500` for the reader so UI waits never hard-fail against the writer's transaction.
+5. **Delete law (audit Phase 4):** `deleted_at` soft-delete remains the row mechanism (no schema change). `library_delete` with `mode:"trash"` first moves the row's media file, every `segment_json` segment, and `thumb_path` to the desktop trash (freedesktop spec), then soft-deletes; a failed move keeps the row. `"library"` mode (default) touches files not at all.
 
 ---
 

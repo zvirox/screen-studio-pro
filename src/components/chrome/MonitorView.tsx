@@ -102,7 +102,7 @@ function CompanionView() {
         if (active && id === revision) setError(true);
       }
     }
-    const listener = listen("companion-history-changed", () => void refresh());
+    const listener = listen("companion/history-changed", () => void refresh());
     void listener
       .then(() => {
         if (active) void refresh();

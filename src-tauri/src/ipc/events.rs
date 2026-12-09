@@ -27,6 +27,10 @@ pub mod topic {
     pub const LIBRARY_UPDATED: &str = "library/updated";
     pub const SOURCE_LOST: &str = "source/lost";
     pub const DEVICE_CHANGED: &str = "device/changed";
+    /// v1.14.0: broadcast publisher exit (Status payload, API §8).
+    pub const STREAM_ENDED: &str = "stream/ended";
+    /// v1.14.0: companion task started/finished (task id string payload).
+    pub const COMPANION_HISTORY_CHANGED: &str = "companion/history-changed";
 }
 
 /// Emit one typed payload on a topic. Throttle wrappers join in task 1.4 —

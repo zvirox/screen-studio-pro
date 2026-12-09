@@ -35,6 +35,7 @@ import {
   type LibraryListSort,
   type LibraryListReply,
   type LibraryGetReply,
+  type LibraryDeleteMode,
   type LibraryDeleteReply,
 } from "../types/ipc";
 
@@ -240,8 +241,9 @@ export function libraryGet(id: number): Promise<LibraryGetReply> {
 }
 
 /** Task 5.2 — `cmd://library_delete` — soft-delete a library row (API §2.4). */
-export function libraryDelete(id: number): Promise<LibraryDeleteReply> {
-  return call<LibraryDeleteReply>("library_delete", { id });
+export function libraryDelete(id: number, mode?: LibraryDeleteMode): Promise<LibraryDeleteReply> {
+  // Audit Phase 4: omitted mode keeps the back-compat library-only default.
+  return call<LibraryDeleteReply>("library_delete", mode === undefined ? { id } : { id, mode });
 }
 
 /** `cmd://recording_pause` / `cmd://recording_resume` (API §2.3) — the

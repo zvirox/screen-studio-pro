@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Capabilities for the main window and the §5.9 HUD float (spawned at recording start, lib/hudWindow)",
-  "windows": ["main", "hud"],
+  "identifier": "main",
+  "description": "Capabilities for the main window (Record/Library/Settings surface)",
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:allow-open",

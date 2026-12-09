@@ -25,7 +25,9 @@ import {
   sourceRegionClear,
   systemCapabilities,
 } from "./ipc";
+import { formatBytes } from "./format";
 import type {
+  LibraryDeleteMode,
   AudioChannelSpec,
   AudioListDevicesReply,
   CameraDeviceInfo,
@@ -62,7 +64,8 @@ import type {
 
 let libraryRequest = 0;
 
-export type ViewId = "dashboard" | "record" | "stream" | "library" | "settings" | "starship" | "health";
+export type ViewId =
+  "dashboard" | "record" | "stream" | "library" | "settings" | "starship" | "health";
 
 /* ---------- Source projection (§6.1 source deck; API §2.1) ---------- */
 
@@ -418,7 +421,7 @@ interface SspState {
 
   /* Library actions (5.2). */
   loadLibrary: () => Promise<void>;
-  deleteRecording: (id: number) => Promise<void>;
+  deleteRecording: (id: number, mode?: LibraryDeleteMode) => Promise<void>;
   setLibraryOffset: (offset: number) => void;
   setLibraryFilter: (filter: Partial<LibraryListFilter>) => void;
   setLibrarySort: (sort: Partial<LibraryListSort>) => void;
@@ -1257,7 +1260,7 @@ export const useSspStore = create<SspState>((set, get) => ({
     });
   },
 
-  async deleteRecording(id: number) {
+  async deleteRecording(id: number, mode?: LibraryDeleteMode) {
     const priorItems = get().library.items;
     set({
       library: {
@@ -1266,7 +1269,15 @@ export const useSspStore = create<SspState>((set, get) => ({
       },
     });
     try {
-      await libraryDelete(id);
+      const reply = await libraryDelete(id, mode);
+      if (reply.trashed && (reply.freedBytes ?? 0) > 0) {
+        set((s) =>
+          pushToast(s, {
+            kind: "status",
+            title: `Moved to trash · freed ${formatBytes(reply.freedBytes ?? 0)}`,
+          }),
+        );
+      }
       // Refresh to reflect server-side state.
       void get().loadLibrary();
     } catch (err) {

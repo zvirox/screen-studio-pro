@@ -30,8 +30,8 @@ export default function DeleteConfirm({
     if (!open) onClose();
   }, [open, onClose]);
 
-  const handleConfirm = async () => {
-    await deleteRecording(recordingId);
+  const handleConfirm = async (mode: "trash" | "library") => {
+    await deleteRecording(recordingId, mode);
     onConfirm(recordingId);
     onClose();
   };
@@ -48,11 +48,7 @@ export default function DeleteConfirm({
       aria-label="Delete recording"
     >
       {/* Scrim — solid dimmed overlay, closes on click. */}
-      <div
-        className="absolute inset-0 bg-scrim"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      <div className="absolute inset-0 bg-scrim" onClick={onClose} aria-hidden="true" />
       {/* Modal panel — centered, LinearCard modal recipe. */}
       <LinearCard
         level="modal"
@@ -74,25 +70,23 @@ export default function DeleteConfirm({
         {/* Body — confirmation copy. */}
         <div className="p-6">
           <p className="text-body-sm font-medium text-ink">Delete “{recordingName}”?</p>
-          <p className="mt-1 text-body-sm text-ink-secondary">This cannot be undone.</p>
+          <p className="mt-1 text-body-sm text-ink-secondary">
+            Moving to trash frees disk space and can be restored from Trash. Removing from the
+            library only hides the entry and keeps the files.
+          </p>
         </div>
 
         {/* Footer — actions. */}
         <div className="p-4 border-t border-subtle bg-raised flex items-center justify-end gap-2">
-          <LinearButton
-            variant="secondary"
-            size="md"
-            onClick={onClose}
-          >
+          <LinearButton variant="secondary" size="md" onClick={onClose}>
             Cancel
           </LinearButton>
-          <LinearButton
-            variant="danger"
-            size="md"
-            onClick={handleConfirm}
-          >
+          <LinearButton variant="secondary" size="md" onClick={() => void handleConfirm("library")}>
+            <span>Remove from library only</span>
+          </LinearButton>
+          <LinearButton variant="danger" size="md" onClick={() => void handleConfirm("trash")}>
             <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" className="mr-1.5" />
-            <span>Delete</span>
+            <span>Move to trash</span>
           </LinearButton>
         </div>
       </LinearCard>

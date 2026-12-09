@@ -1,6 +1,10 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.13.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.15.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.15.0 (audit Phases 3–5, MINOR — additive):** Phase 5: `capture.frame_truncated` canonicalized (§1) for short/malformed capture buffers (composite paths now refuse typed instead of panicking). Phase 4: `library_delete` gains optional `mode` (`"trash"` moves media/segments/thumbnail to the desktop trash before soft-deleting; omitted keeps the library-only default) plus additive `freedBytes`/`trashed` reply fields (§2.4). Phase 3 module trust: `modules[]` gains `pins` (file name → SHA-256 hex, recorded when an entry is enabled through settings; the loader refuses unpinned or hash-changed `.so` files, fail-closed). `modules_list` entries gain `error` (trust-refusal / metadata-timeout reason or null) and `files` (`[{name, sha256, trusted}]`). Module parameter descriptors are validated host-side (null names, unknown kinds, inverted/non-finite ranges rejected; count capped). No command or existing payload field changed shape.
+
+**v1.14.0 (audit Phases 0–1, MINOR):** Phase 0 topic/code reconciliation (below) plus Phase 1 WS hardening: §8 clients must present the per-run token as their first frame, browsers (any `Origin`) and foreign-`Host` handshakes are rejected 403, at most 4 connections with bounded per-client queues (meter frames drop first). No command or payload field changed shape; the token frame is additive transport auth. event topics `stream-ended` → `stream/ended` and `companion-history-changed` → `companion/history-changed` (ARCH §5.1 domain/verb law; payloads unchanged, and neither topic was subscribable over WS before — both are now in §3 and the §8 topic list). Module runtime failures split from load failures: `module.process_failed` joins `module.load_failed` in §1. No command or payload field changed shape.
 
 **v1.13.0 (DESIGN v7.5)** adds the host health snapshot, companion task history and a native single-destination broadcast.
 
@@ -73,7 +77,7 @@ Every error response — command failure or `error` event payload — is one sha
 | `userMessage` | `string`                                                              | Human copy, DESIGN §7.9 vocabulary — UI renders **only** this; raw errors stay in the tracing log |
 | `details`     | `object \| null`                                                      | Optional structured extras (encoder chain attempted, free bytes, compositor name)                 |
 
-**Canonical error codes (initial set):** `portal.unavailable`, `portal.denied`, `portal.timeout`, `portal.busy` · `encoder.unavailable`, `encoder.init_failed`, `encoder.encode_failed`, `encoder.fallback_applied` · `pipewire.stream_lost`, `pipewire.audio_device_gone`, `pipewire.audio_enum_failed` · `capture.region_invalid`, `capture.camera_unavailable`, `capture.invalid_kind`, `capture.preview_failed` · `disk.no_space`, `disk.write_failed`, `disk.path_unwritable` · `settings.invalid_value`, `settings.schema_mismatch` · `ipc.contract_mismatch`, `ipc.unknown_command`, `ipc.bad_state`. _(Set is add-only; codes exist before their UI surfaces them.)_
+**Canonical error codes (initial set):** `portal.unavailable`, `portal.denied`, `portal.timeout`, `portal.busy` · `encoder.unavailable`, `encoder.init_failed`, `encoder.encode_failed`, `encoder.fallback_applied` · `pipewire.stream_lost`, `pipewire.audio_device_gone`, `pipewire.audio_enum_failed` · `capture.region_invalid`, `capture.camera_unavailable`, `capture.invalid_kind`, `capture.preview_failed`, `capture.frame_truncated` · `disk.no_space`, `disk.write_failed`, `disk.path_unwritable` · `settings.invalid_value`, `settings.schema_mismatch` · `ipc.contract_mismatch`, `ipc.unknown_command`, `ipc.bad_state` · `module.load_failed`, `module.process_failed`. _(Set is add-only; codes exist before their UI surfaces them.)_
 
 _(Additions since v1.0.0: `portal.busy` — §2.1 always intended it ("a session is already active — code added to canonical set §1") but the list above missed it; corrected at task 1.1. `capture.invalid_kind` — added at task 1.1 for window/region kinds before their portal flavours land (M2/M3). Codes are add-only (§1 rule). `capture.no_frames` — added at task 1.5: a stop that encoded zero frames fails loudly instead of finalizing an unreadable header-only container; the partial file is removed, retryable=true (§2.4). **v1.1.0 (task 2.3, MINOR — additive):** `cmd://recording_pause` + `cmd://recording_resume` went live, and `recording/tick`'s `state` carries the real phase (`paused` when the take is paused, previously pinned to `"recording"`). No existing command/event/error changed shape.)_
 
@@ -372,9 +376,9 @@ Constraints (API law): `limit ≤ 100` (default 50 — the paved-path page size)
 #### `cmd://library_delete`
 
 - **Method:** command · **PRD:** M14 · **DB:** R (UPDATE `deleted_at = now`) **soft delete** per DATABASE §2.1 · **Flag:** ✓
-- Body: `{ "id": 17 }` · **200:** `{ "ok": true }` · **Errors:** `library.not_found`; `ipc.bad_state` (recording still in progress)
+- Body: `{ "id": 17, "mode": "trash" }` — `mode` is additive/optional: `"library"` (default when omitted, back-compat) soft-deletes the row only; `"trash"` first moves the media file, every auto-split segment, and the thumbnail to the desktop trash (freedesktop spec), then soft-deletes the row. **200:** `{ "ok": true, "freedBytes": 4194304, "trashed": true }` (`freedBytes`/`trashed` additive since v1.15.0) · **Errors:** `library.not_found`; `ipc.bad_state` (recording still in progress, or unknown mode); `disk.write_failed` (a file could not be moved to trash — the row is kept)
 
-Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft delete only, trash provinciaally grows until a purge command lands — flagged in §5 tracking.
+Trashing is recoverable from the desktop Trash; permanent purge (empty-trash) remains a V2 nicety and is deliberately absent.
 
 ### 2.5 Presets & system capabilities
 
@@ -447,14 +451,14 @@ Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft del
 - **11.3 `audio.ducking` (additive, default `true`):** sidechain ducking (desktop dips ~12 dB under an active mic, 10 ms attack / 200 ms release) + a look-ahead feedback limiter on each track's mix. Pre-11.3 TOML files load with `true`.
 - **13.2 `capture.replayEnabled` (additive, default `false`):** arm the in-memory instant-replay buffer during takes; a clip is only written when `cmd://replay_save` is called. Pre-13.2 TOML files load with `false`.
 - **13.3 `capture.dualOutput` (additive, default `false`):** also produce a 9:16 vertical output alongside the 16:9 primary. Pre-13.3 TOML files load with `false`.
-- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true, "params": { "gain": 1.0 } }]` — each enabled directory is scanned once per take for `*.so` modules by the dynamic loader. Loaded modules run in registry order before the video encoder on system-memory or DMA-BUF-backed frames; failures are logged and never fail the recording, and a process failure disables that module for the rest of that take. `params` (additive, default `{}`) holds persisted dynamic-property overrides (`name` → number | bool); the properties UI seeds each control from the module default when a name is absent. `modules` is a top-level registry, not a settings section — it is read/written via `cmd://modules_list` / `cmd://module_params_set`, not `settings_get/set`. Entries are optional for older snapshots (JSON-projection law, §5.2).
+- **14.1 top-level `modules` (additive, default `[]`):** `[{ "dir": "/path/to/plugins", "enabled": true, "params": { "gain": 1.0 }, "pins": { "libsspmod_x.so": "<sha256-hex>" } }]` — each enabled directory is scanned once per take for `*.so` modules by the dynamic loader. Loaded modules run in registry order before the video encoder on system-memory or DMA-BUF-backed frames; failures are logged and never fail the recording, and a process failure disables that module for the rest of that take. `params` (additive, default `{}`) holds persisted dynamic-property overrides (`name` → number | bool); the properties UI seeds each control from the module default when a name is absent. `pins` (audit Phase 3, additive, default `{}`) records SHA-256 trust pins per file at enable time; the loader is fail-closed — directories must be real, current-user-owned and not group/world-writable, files must be regular (no symlinks) inside the directory with a matching pin, else they are refused. `modules` is a top-level registry, not a settings section — it is read/written via `cmd://modules_list` / `cmd://module_params_set`, not `settings_get/set`. Entries are optional for older snapshots (JSON-projection law, §5.2).
 - **14.2 top-level `remote` (additive, default `{ "enabled": false, "port": 8765 }`):** `enabled` turns on the loopback-only companion WebSocket server (§8); `port` must be 1024–65535 (`settings.invalid_value` otherwise). A bind failure is logged and never blocks app startup. Older TOML files load the disabled default; no UI toggle exists while the Linear UI is locked (the server is configured via this section).
 - **200:** full merged settings · **Errors:** `settings.invalid_value`, `settings.schema_mismatch`, `disk.path_unwritable` (persist fail)
 
 #### `cmd://modules_list` / `cmd://module_params_set`
 
 - **Method:** command · **PRD:** 14.1 dynamic-module properties (Modules settings section) · **DB:** — (persisted in TOML `[modules].params`, not DB) · **Flag:** ✓
-- `modules_list` → **200:** `[{ "dir": "/path/to/plugins", "enabled": true, "params": [{ "name": "gain", "kind": "float", "min": 0, "max": 2, "default": 1, "value": 1 }] }]` — one entry per ENABLED registry directory; `kind` is `"float" | "int" | "bool"`; `value` is the persisted override or the module default. A directory that loads no modules still lists with an empty `params`. Load failures are non-fatal (bad modules skipped).
+- `modules_list` → **200:** `[{ "dir": "/path/to/plugins", "enabled": true, "params": [{ "name": "gain", "kind": "float", "min": 0, "max": 2, "default": 1, "value": 1 }], "error": null, "files": [{ "name": "libsspmod_x.so", "sha256": "…", "trusted": true }] }]` — one entry per ENABLED registry directory; `kind` is `"float" | "int" | "bool"`; `value` is the persisted override or the module default. `error` carries the trust-refusal or metadata-timeout reason when the directory could not be inspected/loaded (additive, v1.15.0); `files` lists each eligible `.so` with its current SHA-256 and whether a recorded pin matches. Parameter metadata loads off the IPC thread with a 5 s timeout. A directory that loads no modules still lists with an empty `params`. Load failures are non-fatal (bad modules skipped).
 - `module_params_set` body: `{ "dir": "/path/to/plugins", "params": { "gain": 1.5 } }` → **200:** full merged settings. `dir` must be a registered directory (`settings.invalid_value` otherwise); `params` must be an object of `name → number | bool`.
 - **Errors:** `settings.invalid_value` (unknown dir / non-object params), `settings.schema_mismatch`
 
@@ -471,39 +475,41 @@ Purge is a **V2 nicety** (empty-trash) and is deliberately absent: with soft del
 #### `cmd://shortcuts_apply`
 
 - **Method:** command · **PRD:** M12 · **DB:** — (persisted in TOML, not DB) · **Flag:** ⚠
-- **Purpose:** (re)register global shortcuts via the portal; body: `{ "bindings": [{ "action": "toggle_record", "combo": "Super+Shift+R" }] }` → **200:** `{ "granted": ["toggle_record"], "denied": [] }`
+- **Purpose:** (re)register global shortcuts via the portal; body: `{ "bindings": [{ "action": "toggle_record", "combo": "Super+Shift+R" }] }` → **200:** `{ "granted": ["toggle_record"], "denied": [] }`. The portal session lives in managed state for the app's lifetime (closed and rebound on re-apply); `Activated` signals route `toggle_record` / `pause` / `stop` through the same `app_state` lifecycle as the tray (audit G1).
 - **Errors:** `portal.unavailable` (compositor lacks GlobalShortcuts — UI shows tray fallback notice per PRD risk)
 
 ---
 
 ### 2.7 Broadcast and monitoring
 
-| Command | Request | Reply |
-| --- | --- | --- |
-| `stream_start` | `{ endpoint, key, preset, kbps }` | Accepts a connection attempt with a live source. The bitrate range is 500–20000 kbps. Invalid input or conflicting session returns `ipc.bad_state`. |
-| `stream_status` | None | `{phase, elapsedMs, bitrateKbps, droppedFrames}`. Phases are idle, connecting, live, reconnecting, stopping and failed. Encoder counters are nullable. |
-| `stream_stop` | None | Requests cancellation and device cleanup. Poll status for idle. |
-| `system_health` | None | Unix timestamp in milliseconds, CPU total/idle ticks, RAM used/total in KiB, recording path and used/free bytes, labeled temperatures in °C and available GPU utilization percentages. Missing counters are nullable. |
-| `companion_history` | None | `{listening, tasks}` with up to 100 newest entries. Each entry carries an ID, tool name, received time in milliseconds, status and short result. |
+| Command             | Request                           | Reply                                                                                                                                                                                                                                                                                                                      |
+| ------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stream_start`      | `{ endpoint, key, preset, kbps }` | Accepts a connection attempt with a live source. The bitrate range is 500–20000 kbps. Invalid input or conflicting session returns `ipc.bad_state`.                                                                                                                                                                        |
+| `stream_status`     | None                              | `{phase, elapsedMs, bitrateKbps, droppedFrames, reason}`. Phases are idle, connecting, live, reconnecting, stopping and failed. Encoder counters are nullable. `reason` is the typed publish-failure class (`stream.auth` / `stream.dns` / `stream.tls` / `stream.refused` / `stream.connect_failed`), null unless failed. |
+| `stream_stop`       | None                              | Requests cancellation and device cleanup. Poll status for idle.                                                                                                                                                                                                                                                            |
+| `system_health`     | None                              | Unix timestamp in milliseconds, CPU total/idle ticks, RAM used/total in KiB, recording path and used/free bytes, labeled temperatures in °C and available GPU utilization percentages. Missing counters are nullable.                                                                                                      |
+| `companion_history` | None                              | `{listening, tasks}` with up to 100 newest entries. Each entry carries an ID, tool name, received time in milliseconds, status and short result.                                                                                                                                                                           |
 
-The native publisher connects only after an explicit start. The key lives in memory and reaches the mux helper through its private input pipe. The publisher emits `stream-ended` with its final status. The bridge emits `companion-history-changed` with the task ID on acceptance and completion.
+The native publisher connects only after an explicit start. The key lives in memory and reaches the mux helper through its private input pipe. The publisher emits `stream/ended` with its final status. The bridge emits `companion/history-changed` with the task ID on acceptance and completion. Reconnect law (audit B1): failed publishes retry with exponential backoff (1, 2, 4, 8… s, capped 30 s), resetting after 60 s of sustained `live` time; `stream.auth` failures are terminal (no retry). `stream_stop` interrupts backoff and an in-flight connect promptly (the connect thread abandons and stops its own handle). Endpoint URLs may carry query strings (the key is inserted before them, raw `/` in keys preserved); fragments and userinfo are rejected.
 
 ## 3. Events (push — the streaming half of the API)
 
-| Topic                      | Payload (example)                                                                             | Rate law (rate limits §4)                                                                           | PRD                  | DB  |
-| -------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------- | --- |
-| `evt://recording/started`  | `{ recordingId, encoder: "vaapi", startedAt }`                                                | once per session                                                                                    | M7                   | R ✓ |
-| `evt://recording/tick`     | `{ recordingId, elapsedMs, state: "recording" \| "paused" }`                                  | **1 Hz**                                                                                            | M6→DESIGN §5.9 timer | R ⚠ |
-| `evt://recording/meters`   | `{ mic: {rms: 0.42, peak: 0.71}, desktop: {rms: 0.12, peak: 0.3} }`                           | **≤ 30 Hz, coalesced in Rust**                                                                      | M4                   | — ⚠ |
-| `evt://recording/stats`    | `{ fps: 59.8, droppedFrames: 0, bitrateKbps: 12100, encodeTimeMs: 5.2, rssBytes: 132120576 }` | **0.5 Hz**                                                                                          | M8                   | — ⚠ |
-| `evt://recording/flagged`  | `{ recordingId, chapter: { offsetMs, label }, chapterCount }`                                 | on user action                                                                                      | flow 7.2             | R ✓ |
-| `evt://recording/split`    | `{ recordingId, segmentIndex, path, durationMs, sizeBytes }`                                  | on auto-split threshold crossing (9.3, additive)                                                    | Phase 9.3            | R ✓ |
-| `evt://recording/error`    | standard error shape (§1)                                                                     | on failure                                                                                          | M7                   | R ✓ |
-| `evt://recording/finished` | `{ recordingId, recording: {…library row…} }`                                                 | once per session                                                                                    | M9/M14               | R ✓ |
-| `evt://library/updated`    | `{ id, deleted: false }`                                                                      | on row change                                                                                       | M14                  | R ✓ |
-| `evt://source/lost`        | `{ sourceId, reason: "portal.denied" }`                                                       | on compositor teardown                                                                              | M1–M3                | — ⚠ |
-| `evt://device/changed`     | `{ audio: true, camera: true }`                                                               | on PipeWire/V4L2 hotplug (≤ 1 Hz debounced) — audio half live since 2.1, camera half live since 4.1 | M4/M5                | — ⚠ |
-| `evt://shell/error`        | `{ error: <§1>, recordingActive }`                                                            | on native/HUD action failure, main window only (§4.1)                                               | M6/M12               | — ⚠ |
+| Topic                             | Payload (example)                                                                             | Rate law (rate limits §4)                                                                           | PRD                  | DB  |
+| --------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------- | --- |
+| `evt://recording/started`         | `{ recordingId, encoder: "vaapi", startedAt }`                                                | once per session                                                                                    | M7                   | R ✓ |
+| `evt://recording/tick`            | `{ recordingId, elapsedMs, state: "recording" \| "paused" }`                                  | **1 Hz**                                                                                            | M6→DESIGN §5.9 timer | R ⚠ |
+| `evt://recording/meters`          | `{ mic: {rms: 0.42, peak: 0.71}, desktop: {rms: 0.12, peak: 0.3} }`                           | **≤ 30 Hz, coalesced in Rust**                                                                      | M4                   | — ⚠ |
+| `evt://recording/stats`           | `{ fps: 59.8, droppedFrames: 0, bitrateKbps: 12100, encodeTimeMs: 5.2, rssBytes: 132120576 }` | **0.5 Hz**                                                                                          | M8                   | — ⚠ |
+| `evt://recording/flagged`         | `{ recordingId, chapter: { offsetMs, label }, chapterCount }`                                 | on user action                                                                                      | flow 7.2             | R ✓ |
+| `evt://recording/split`           | `{ recordingId, segmentIndex, path, durationMs, sizeBytes }`                                  | on auto-split threshold crossing (9.3, additive)                                                    | Phase 9.3            | R ✓ |
+| `evt://recording/error`           | standard error shape (§1)                                                                     | on failure                                                                                          | M7                   | R ✓ |
+| `evt://recording/finished`        | `{ recordingId, recording: {…library row…} }`                                                 | once per session                                                                                    | M9/M14               | R ✓ |
+| `evt://library/updated`           | `{ id, deleted: false }`                                                                      | on row change                                                                                       | M14                  | R ✓ |
+| `evt://source/lost`               | `{ sourceId, reason: "portal.denied" }`                                                       | on compositor teardown                                                                              | M1–M3                | — ⚠ |
+| `evt://device/changed`            | `{ audio: true, camera: true }`                                                               | on PipeWire/V4L2 hotplug (≤ 1 Hz debounced) — audio half live since 2.1, camera half live since 4.1 | M4/M5                | — ⚠ |
+| `evt://shell/error`               | `{ error: <§1>, recordingActive }`                                                            | on native/HUD action failure, main window only (§4.1)                                               | M6/M12               | — ⚠ |
+| `evt://stream/ended`              | `{ phase: "idle" \| "failed", elapsedMs, bitrateKbps, droppedFrames }` (§8 Status)            | once, when the broadcast publisher exits (v1.14.0 topic rename)                                     | M15                  | — ⚠ |
+| `evt://companion/history-changed` | `"<task id>"` (string)                                                                        | on companion task acceptance and completion (v1.14.0 topic rename)                                  | §7/§8                | — ⚠ |
 
 All event payloads are JSON, all carry the topic-scoped kind already shown; the webview subscribes through `lib/events.ts` exactly once per topic.
 
@@ -571,7 +577,7 @@ _(Task 1.4 scope: the recording-session events are live — `recording/started` 
 | `window_hide`                                            | M6/M12, DESIGN §5.8/§6.5            | —                                | ⚠ window lifecycle                                            |
 | All events                                               | their commands' features            | as tabled above                  | audited above                                                 |
 
-**Standing flags to re-audit each release:** (1) any `⚠` endpoint that starts persisting state It shouldn't (would need a table + this file's edit first); (2) `library_delete` without a purge command (soft-delete growth — V2 ticket); (3) any event payload that starts carrying media bytes (forbidden — ARCHITECTURE §6).
+**Standing flags to re-audit each release:** (1) any `⚠` endpoint that starts persisting state It shouldn't (would need a table + this file's edit first); (2) purge/empty-trash for soft-deleted rows and trashed files (V2 ticket); (3) any event payload that starts carrying media bytes (forbidden — ARCHITECTURE §6).
 
 ---
 
@@ -628,19 +634,21 @@ Only observed facts are written: header fields come from `StopOutcome`; markers 
 
 ## 8. Companion WebSocket bridge (local loopback, opt-in)
 
-Phase 14.2 adds an optional second external surface for Stream Deck/mobile-style controllers that cannot open a Unix socket. It is **not** an HTTP API: the only listener is a raw RFC 6455 WebSocket on `127.0.0.1`, bound only when §2.6 `remote.enabled` is true. It calls the SAME tool dispatcher as §7, emits the SAME §3 events, and carries no media bytes. UDS remains the default surface; the WS server is off by default, has no UI toggle while the Linear UI is locked, and exposes no new tool.
+Phase 14.2 adds an optional second external surface for Stream Deck/mobile-style controllers that cannot open a Unix socket. It is **not** an HTTP API: the only listener is a raw RFC 6455 WebSocket on `127.0.0.1`, bound only when §2.6 `remote.enabled` is true. It calls the SAME tool dispatcher as §7, emits the SAME §3 events, and carries no media bytes. UDS remains the default surface; the WS server is off by default, has no UI toggle while the Linear UI is locked, and exposes no new tool. Audit S1 hardening (v1.14.0): loopback alone is not a trust boundary for browsers, so handshakes carrying an `Origin` header or a non-loopback `Host` are rejected (403), and every client must authenticate with the per-run token (below) before any tool runs.
 
-### Transport, discovery & peer policy
+### Transport, discovery, peer policy & authentication
 
 - Address: `ws://127.0.0.1:<remote.port>` — loopback only. Binding to any other address is not supported; LAN/WAN access requires an external tunnel and is out of scope. No TLS (traffic never leaves the loopback interface), no CORS/origin allowlist, no HTTP routes beyond the WS upgrade handshake.
-- Peer: **no uid check is possible on AF_INET** — `SO_PEERCRED` reports no credentials for TCP. The trust boundary is the loopback bind: any local process can connect to the port, so on a multi-user host the OS firewall/user session isolation is the operator's responsibility. UDS (§7) keeps its same-uid check.
+- Peer: **no uid check is possible on AF_INET** — `SO_PEERCRED` reports no credentials for TCP. The trust boundary is loopback + token: handshakes with any `Origin` header (all browsers) or a `Host` other than `127.0.0.1:<port>` / `localhost:<port>` are rejected 403 before upgrade; at most 4 concurrent clients; handshake timeout 5 s. UDS (§7) keeps its same-uid check.
 - Port: §2.6 `remote.port` (1024–65535, default `8765`). A bind failure is logged via `tracing` and leaves the app fully functional; no `recording/error` event is emitted for a control-surface failure.
-- Frames: JSON **text** only, max 64 KiB inbound; at most 32 calls per batch. Binary frames are rejected with `ipc.bad_state`. The server stops on clean app exit.
+- Authentication: at each boot the app writes a fresh random 64-hex token to `$XDG_RUNTIME_DIR/ssp/remote.token` (directory `0700`, file `0600`, removed on clean exit). The client's **first frame must be** `{ "type": "auth", "token": "<token>" }`; the server replies `{ "type": "auth-ok" }` or closes the connection. No other frame is processed before auth.
+- Frames: JSON **text** only, max 64 KiB inbound; at most 32 calls per batch. Binary frames are rejected with `ipc.bad_state`. Outbound queues are bounded (64 frames/client): a slow reader drops `recording/meters` frames first and is disconnected on overflow of any other topic. The server stops on clean app exit.
 
 ### Client → server frames
 
 | `type`        | Shape                                                                    | Purpose                                                  |
 | ------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- |
+| `auth`        | `{ "type": "auth", "token": "<64-hex>" }` (must be the first frame)      | Authenticate with the per-run token file (0600)          |
 | `tools/list`  | `{ "type": "tools/list", "id": 1 }`                                      | Same six §7 tools and their parameter schemas            |
 | `tools/call`  | `{ "type": "tools/call", "id": 2, "name": "…", "params": {} }`           | Invoke one §7 tool; result shape is identical to §7      |
 | `batch`       | `{ "type": "batch", "id": 3, "calls": [{ "name": "…", "params": {} }] }` | Ordered multi-call macro (see atomicity law below)       |
@@ -649,6 +657,7 @@ Phase 14.2 adds an optional second external surface for Stream Deck/mobile-style
 
 ### Server → client frames
 
+- `{ "type": "auth-ok" }` — authentication accepted (sent once, after the auth frame).
 - `{ "type": "result", "id": 1, "result": <§7 tool result> }` — success.
 - `{ "type": "error", "id": 1, "error": <§1 error shape> }` — failure. `ipc.unknown_command` for an unknown tool/type, `ipc.bad_state` for a malformed frame, binary frame or too-large batch. Raw backend strings never cross the socket.
 - `{ "type": "batch_result", "id": 3, "results": [{ "ok": true, "result": … }, { "ok": false, "error": <§1>, "stoppedAt": 1 }] }` — one entry per executed call; `stoppedAt` marks the first failure.

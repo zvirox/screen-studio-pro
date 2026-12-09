@@ -3,6 +3,19 @@
 
 import type { RecordingStatsEvt } from "../types/ipc";
 
+/** Human byte size for delete receipts (1 decimal above B). */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = bytes / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(1)} ${units[i]}`;
+}
+
 /** m:ss below an hour, h:mm:ss above — tabular figures on the mono face.
    Used by the take timer (ActionRow) and the Saved toast's duration
    line (ToastHost, §5.6). */
@@ -33,9 +46,7 @@ export function formatStats(stats: RecordingStatsEvt): string {
   }
   // 12.1: a specific overload banner when one tier dominates the drops.
   if (stats.dropRatio >= 0.5 && stats.dropClass !== "none") {
-    parts.push(
-      stats.dropClass === "encoder" ? "Encoder overloaded" : "Capture starvation",
-    );
+    parts.push(stats.dropClass === "encoder" ? "Encoder overloaded" : "Capture starvation");
   }
   return parts.join(" · ");
 }

@@ -1,6 +1,6 @@
 use crate::{
     app_state::{bad_state, reserve_broadcast},
-    ipc::events::TauriEventSink,
+    ipc::events::{TauriEventSink, topic},
     pipeline::{
         session::RecordingHandle,
         stats::{EventSink, SessionEvent},
@@ -9,8 +9,11 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
+    sync::{
+        Arc, Mutex,
+        mpsc::{RecvTimeoutError, channel},
+    },
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
 
@@ -21,6 +24,10 @@ pub struct Status {
     elapsed_ms: u64,
     bitrate_kbps: Option<u64>,
     dropped_frames: Option<u64>,
+    /// Audit B2: typed failure reason (`stream.auth` / `stream.dns` /
+    /// `stream.tls` / `stream.refused` / `stream.connect_failed`) for the
+    /// last failed publish attempt; `None` while connecting/live.
+    reason: Option<&'static str>,
 }
 impl Default for Status {
     fn default() -> Self {
@@ -29,6 +36,7 @@ impl Default for Status {
             elapsed_ms: 0,
             bitrate_kbps: None,
             dropped_frames: None,
+            reason: None,
         }
     }
 }
@@ -97,25 +105,122 @@ impl EventSink for StreamEvents {
 
 fn destination(endpoint: &str, key: &str) -> Result<String, CoreError> {
     let invalid = || bad_state("Enter an RTMP or RTMPS server URL and a stream key.");
-    let mut url = tauri::Url::parse(endpoint).map_err(|_| invalid())?;
+    // Audit B8: some ingest endpoints carry query strings (tokens), and
+    // stream keys may contain `/` path separators that providers expect
+    // raw — percent-encoding them as one segment (%2F) breaks those
+    // receivers. Validate the parsed URL, then join textually: key goes
+    // before any query string.
+    let url = tauri::Url::parse(endpoint).map_err(|_| invalid())?;
     if !matches!(url.scheme(), "rtmp" | "rtmps")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
-        || url.query().is_some()
         || url.fragment().is_some()
         || endpoint.len() > 2048
         || key.is_empty()
         || key.len() > 1024
+        || key.contains(['?', '#'])
         || key.chars().any(char::is_control)
     {
         return Err(invalid());
     }
-    url.path_segments_mut()
-        .map_err(|_| invalid())?
-        .pop_if_empty()
-        .push(key);
-    Ok(url.into())
+    let base = endpoint.trim_end_matches('/');
+    let (path_part, query) = match base.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (base, None),
+    };
+    let joined = format!("{path_part}/{key}");
+    Ok(match query {
+        Some(q) => format!("{joined}?{q}"),
+        None => joined,
+    })
+}
+
+/// Audit B2: classify a publish failure into a typed reason the UI can
+/// show (bad key vs DNS vs TLS vs refused look identical today). Best
+/// effort over the §1 wire shape (code + human copy + details) — the raw
+/// cause stays in tracing logs only.
+fn classify_publish_error(err: &CoreError) -> &'static str {
+    let text = serde_json::to_string(&err.to_ipc())
+        .unwrap_or_default()
+        .to_lowercase();
+    let has = |needle: &str| text.contains(needle);
+    if ["auth", "401", "403", "unauthorized", "credential"]
+        .iter()
+        .any(|k| has(k))
+    {
+        "stream.auth"
+    } else if [
+        "dns",
+        "resolve",
+        "name or service",
+        "nodename",
+        "name resolution",
+    ]
+    .iter()
+    .any(|k| has(k))
+    {
+        "stream.dns"
+    } else if ["tls", "ssl", "certificate"].iter().any(|k| has(k)) {
+        "stream.tls"
+    } else if [
+        "refused",
+        "connect",
+        "timed out",
+        "timeout",
+        "unreachable",
+        "network",
+    ]
+    .iter()
+    .any(|k| has(k))
+    {
+        "stream.refused"
+    } else {
+        "stream.connect_failed"
+    }
+}
+
+/// Audit B1: reconnect policy. The old loop allowed 3 attempts for the
+/// whole broadcast lifetime — two drops early in a long stream doomed
+/// it. Now: exponential backoff 1, 2, 4, 8… capped at 30 s, reset after
+/// 60 s of sustained `live` time. Auth failures are terminal (see the
+/// publish loop); other failures retry until the user stops.
+#[derive(Default)]
+struct RetryPolicy {
+    failures: u32,
+}
+
+const SUSTAINED_LIVE: Duration = Duration::from_secs(60);
+
+impl RetryPolicy {
+    fn backoff(&self) -> Duration {
+        let secs = 1u64.checked_shl(self.failures).unwrap_or(30).min(30);
+        Duration::from_secs(secs.max(1))
+    }
+    fn note_failure(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+    }
+    fn note_sustained_live(&mut self, live: Duration) {
+        if live >= SUSTAINED_LIVE {
+            self.failures = 0;
+        }
+    }
+}
+
+/// Sleep in short steps so `stream_stop` lands promptly (audit B7).
+/// Returns true when stopping was requested during the wait.
+fn sleep_interruptible(wait: Duration, stopping: &dyn Fn() -> bool) -> bool {
+    let deadline = Instant::now() + wait;
+    loop {
+        if stopping() {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return stopping();
+        }
+        std::thread::sleep(Duration::from_millis(100).min(deadline - now));
+    }
 }
 
 #[tauri::command]
@@ -142,62 +247,131 @@ pub async fn stream_start(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Publisher>();
         let stopping = || state.update(|s| s.phase == "stopping");
-        for attempt in 0..3 {
-            if stopping() {
+        let source_changed = || {
+            app.state::<crate::capture::CaptureHandle>()
+                .active_id()
+                .as_ref()
+                != Some(&source)
+        };
+        let mut policy = RetryPolicy::default();
+        let mut last_reason: Option<&'static str> = None;
+
+        'publish: loop {
+            if stopping() || source_changed() {
                 break;
             }
-            if attempt > 0 {
-                state.update(|s| {
-                    if s.phase != "stopping" {
-                        s.phase = "reconnecting"
+            let handle = Arc::new(RecordingHandle::publisher(url.clone(), kbps));
+            let (tx, rx) = channel();
+            {
+                let thread_handle = handle.clone();
+                let thread_app = app.clone();
+                let thread_preset = preset.clone();
+                let thread_sink: Arc<dyn EventSink> = Arc::new(StreamEvents(app.clone()));
+                // Detached connect thread (audit B7): start_publishing can
+                // block for the connect ack (~7 s). The worker polls the
+                // result channel so stream_stop lands promptly; if the
+                // user stopped meanwhile, the thread stops its own handle
+                // as soon as the connect resolves.
+                std::thread::spawn(move || {
+                    let result =
+                        thread_handle.start_publishing(&thread_app, &thread_preset, thread_sink);
+                    if let Ok(info) = &result {
+                        let abandoning = thread_app
+                            .state::<Publisher>()
+                            .update(|s| s.phase == "stopping");
+                        if abandoning {
+                            let _ = thread_handle.stop(&info.recording_id);
+                        }
                     }
+                    let _ = tx.send(result.map(|info| info.recording_id));
                 });
-                for _ in 0..10 {
-                    if stopping() {
+            }
+
+            // Interruptible wait for the connect outcome.
+            let mut started: Option<String> = None;
+            loop {
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(Ok(recording_id)) => {
+                        started = Some(recording_id);
                         break;
                     }
-                    std::thread::sleep(Duration::from_millis(100));
+                    Ok(Err(err)) => {
+                        let reason = classify_publish_error(&err);
+                        tracing::warn!(code = %err.code(), reason, "broadcast publish failed");
+                        last_reason = Some(reason);
+                        if reason == "stream.auth" {
+                            // Bad credentials will not fix themselves:
+                            // terminal, no retry loop.
+                            state.update(|s| s.reason = Some(reason));
+                            break 'publish;
+                        }
+                        break;
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        if stopping() {
+                            break 'publish;
+                        }
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break 'publish,
                 }
             }
-            if stopping()
-                || app
-                    .state::<crate::capture::CaptureHandle>()
-                    .active_id()
-                    .as_ref()
-                    != Some(&source)
-            {
-                break;
-            }
-            let handle = RecordingHandle::publisher(url.clone(), kbps);
-            let sink = Arc::new(StreamEvents(app.clone()));
-            if let Ok(info) = handle.start_publishing(&app, &preset, sink) {
+
+            let Some(recording_id) = started else {
+                // Publish failed (non-auth): backoff, then retry (B1).
+                if stopping() || source_changed() {
+                    break;
+                }
                 state.update(|s| {
                     if s.phase != "stopping" {
-                        s.phase = "live"
+                        s.phase = "reconnecting";
                     }
+                    s.reason = last_reason;
                 });
-                while !stopping()
-                    && handle.snapshot().is_some_and(|(_, _, ended)| !ended)
-                    && app
-                        .state::<crate::capture::CaptureHandle>()
-                        .active_id()
-                        .as_ref()
-                        == Some(&source)
-                {
-                    std::thread::sleep(Duration::from_millis(100));
+                let wait = policy.backoff();
+                policy.note_failure();
+                if sleep_interruptible(wait, &stopping) {
+                    break;
                 }
-                let _ = handle.stop(&info.recording_id);
+                continue;
+            };
+
+            state.update(|s| {
+                if s.phase != "stopping" {
+                    s.phase = "live";
+                }
+                s.reason = None;
+            });
+            last_reason = None;
+            let live_since = Instant::now();
+            while !stopping()
+                && handle.snapshot().is_some_and(|(_, _, ended)| !ended)
+                && !source_changed()
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = handle.stop(&recording_id);
+            policy.note_sustained_live(live_since.elapsed());
+            if stopping() || source_changed() {
+                break;
+            }
+            state.update(|s| {
+                if s.phase != "stopping" {
+                    s.phase = "reconnecting";
+                }
+            });
+            let wait = policy.backoff();
+            policy.note_failure();
+            if sleep_interruptible(wait, &stopping) {
+                break;
             }
         }
+        let failed = !stopping();
         let final_state = state.update(|s| {
-            s.phase = if s.phase == "stopping" {
-                "idle"
-            } else {
-                "failed"
-            };
+            s.phase = if failed { "failed" } else { "idle" };
+            s.reason = if failed { last_reason } else { None };
             s.clone()
         });
-        let _ = app.emit("stream-ended", final_state);
+        let _ = app.emit(topic::STREAM_ENDED, final_state);
     });
     Ok(())
 }
@@ -213,5 +387,52 @@ mod tests {
             destination("rtmp://127.0.0.1:1935/live/", "test").unwrap(),
             "rtmp://127.0.0.1:1935/live/test"
         );
+    }
+
+    #[test]
+    fn destination_preserves_query_and_raw_key_slashes() {
+        // Audit B8: ingest URLs may carry query tokens; keys with `/`
+        // stay raw path separators (providers reject %2F).
+        assert_eq!(
+            destination("rtmps://ingest.example/live?token=abc", "k/ey").unwrap(),
+            "rtmps://ingest.example/live/k/ey?token=abc"
+        );
+        assert!(destination("rtmp://host/live#frag", "k").is_err());
+        assert!(destination("rtmp://host/live", "k?x=1").is_err());
+    }
+
+    #[test]
+    fn publish_errors_classify_into_typed_reasons() {
+        let auth = CoreError::portal("portal.denied", false, "401 Unauthorized");
+        assert_eq!(classify_publish_error(&auth), "stream.auth");
+        let dns = CoreError::pipewire("pipewire.stream_lost", true, "failed to resolve host");
+        assert_eq!(classify_publish_error(&dns), "stream.dns");
+        let tls = CoreError::encoder(
+            "encoder.init_failed",
+            false,
+            "TLS certificate verify failed",
+        );
+        assert_eq!(classify_publish_error(&tls), "stream.tls");
+        let refused = CoreError::disk("disk.write_failed", true, "connection refused by peer");
+        assert_eq!(classify_publish_error(&refused), "stream.refused");
+    }
+
+    #[test]
+    fn retry_policy_backs_off_and_resets_after_sustained_live() {
+        let mut policy = RetryPolicy::default();
+        let seq: Vec<u64> = (0..7)
+            .map(|_| {
+                let w = policy.backoff().as_secs();
+                policy.note_failure();
+                w
+            })
+            .collect();
+        assert_eq!(seq, vec![1, 2, 4, 8, 16, 30, 30]);
+        // Short live blip does not reset…
+        policy.note_sustained_live(Duration::from_secs(10));
+        assert_eq!(policy.backoff().as_secs(), 30);
+        // …sustained live does.
+        policy.note_sustained_live(Duration::from_secs(61));
+        assert_eq!(policy.backoff().as_secs(), 1);
     }
 }

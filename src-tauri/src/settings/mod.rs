@@ -53,6 +53,12 @@ pub struct ModuleEntry {
     /// properties UI seeds each control from the module default when absent.
     #[serde(default)]
     pub params: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Audit Phase 3 (S2): SHA-256 pins (file name → hex digest) recorded
+    /// when this entry is enabled through settings. The loader refuses any
+    /// `.so` without a matching pin (fail-closed): change the file and it
+    /// stops loading until re-trusted. Empty = nothing trusted yet.
+    #[serde(default)]
+    pub pins: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -362,8 +368,13 @@ impl SettingsStore {
             }
         }
 
-        let updated: Settings = serde_json::from_value(candidate).map_err(schema_mismatch)?;
+        let mut updated: Settings = serde_json::from_value(candidate).map_err(schema_mismatch)?;
         validate(&updated)?;
+        // Audit Phase 3 (S2): enabling a module directory IS the trust
+        // step — record SHA-256 pins for its trusted `.so` files now.
+        // Hashing only (no dlopen here); failures leave pins empty and
+        // the loader stays fail-closed for that directory.
+        record_module_pins(&mut updated);
         self.cache = updated;
         self.persist()?;
         Ok(serde_json::to_value(&self.cache).expect("Settings is plain JSON data"))
@@ -460,6 +471,26 @@ impl SettingsStore {
         Ok(())
     }
 }
+
+/// Audit Phase 3 (S2): enabling a module directory IS the trust step —
+/// record SHA-256 pins for its trusted `.so` files. Hashing only (no
+/// dlopen); failures leave pins empty and the loader stays fail-closed.
+/// No-op in count-only builds (the module host needs `encode`).
+#[cfg(feature = "encode")]
+fn record_module_pins(updated: &mut Settings) {
+    for entry in updated.modules.iter_mut() {
+        if entry.enabled
+            && entry.pins.is_empty()
+            && let Ok(pins) =
+                crate::capture::module::fingerprint_dir(std::path::Path::new(&entry.dir))
+        {
+            entry.pins = pins;
+        }
+    }
+}
+
+#[cfg(not(feature = "encode"))]
+fn record_module_pins(_updated: &mut Settings) {}
 
 /// Wrong JSON shape in a patch (API §1: schema problems, not value problems).
 fn schema_mismatch(_: serde_json::Error) -> CoreError {
@@ -561,6 +592,7 @@ mod tests {
             dir: "/plugins".into(),
             enabled: true,
             params: Default::default(),
+            pins: Default::default(),
         }];
         let mut params = std::collections::BTreeMap::new();
         params.insert("gain".to_string(), serde_json::json!(0.5));

@@ -283,13 +283,14 @@ optional — measured band levels are the agreed accept signal.
     - **Honest host measurement (TigerLake Iris Xe, `/dev/dri/renderD128`, FFmpeg 9.1, release, 5 s @1080p60, two-stream):** VAAPI **0% dropped** (0/243 steady), **RSS 131 MiB**, **A/V drift 10.6 ms** — all three PRD §8 targets PASS on the short perf take; ffprobe verifies a real h264/yuv420p stream in both MKV and hybrid MP4. x264 fallback (forced): steady 4.2%, RSS ~810 MiB, drift 10.7 ms — gross bounds only, never a hardware qualification.
     - **Harness defect fixed in-task:** the audio feeder pushed a 10 ms window every 20 ms, so the audio sample clock ran at half speed and produced a fake ~2 s drift. Real-time 10 ms cadence now feeds it; measured drift dropped to ~10 ms on BOTH paths.
     - **Shortened hardware soak (`SSP_SOAK_TAKES=5`, 5 × 60 s = 5 min, VAAPI):** 0/3543 steady drops on EVERY 60 s take, RSS 113–128 MiB raw / 103–118 MiB post-trim, A/V drift stable 10.66 ms across all five takes, threads flat at 2 — no leak or drift trend. This is a strong stability signal, NOT the 30-min/60-min qualification.
-  - **Remaining for a full ✓:** (1) the **60-min** hardware soak (PRD §8 drift/RSS over the full duration) and the 30-min memory soak on the hardware path are still manual gates; a 5 s perf take proves the mechanism, not the 60-min budget. (2) **NVENC is compile-and-probe only on this host** — no NVIDIA device (`nvidia-smi`/`nvcc` absent), so its performance is UNQUALIFIED and must be measured on NVIDIA hardware before the cross-vendor exit criterion closes. (3) Zero-copy DMA-BUF surface ingestion stays in 10.2 — 7.4 uploads system-memory frames to surfaces.
+  - **Update (2026-12-08):** the full **repeated-take 30-min memory soak PASSED on the VAAPI path** (30×60 s in one process: steady drops 2/106,290 = 0.0019%, A/V drift 10.66–10.68 ms flat across takes, post-trim RSS 88–139 MiB with trend 123→109 MiB head→tail, threads flat at 2).
+  - **Update (2026-12-09, audit Phase 5):** a single **continuous 60-minute take PASSED** on VAAPI/Intel (`long_take_60min_drift_rss_and_drops_meet_prd`, release harness): duration 3,600,006 ms, steady drops **0/215,955 (0.000%)**, A/V drift **10,667 µs (~10.7 ms < 50 ms)**, peak RSS **151,508 KiB (~148 MiB < 150 MB)**, stop 80 ms. PRD §8 hardware gates are met on Intel/VAAPI for short, repeated-soak, and continuous-60-min shapes. (2) **NVENC is compile-and-probe only on this host** — no NVIDIA device (`nvidia-smi`/`nvcc` absent), so its performance is UNQUALIFIED and must be measured on NVIDIA hardware before the cross-vendor exit criterion closes. (3) Zero-copy DMA-BUF surface ingestion stays in 10.2 — 7.4 uploads system-memory frames to surfaces.
 - [x] **7.5 Packaging** — `packaging/nfpm.yaml` + desktop entry + icons; `release.yml` produces `.deb`, `.rpm`, `.pkg.tar.zst` + `SHA256SUMS`. *Verify:* CI package generation + format validation. *Depends on:* 7.4
   - 📌 **Ledger note (2026-11-25):** Release pipeline locked exclusively to `nfpm` (`.deb`, `.rpm`, `.pkg.tar.zst` + `SHA256SUMS` via `zvirox/release-workflows`). Legacy Flatpak, AppImage, tarball, AUR `PKGBUILD`, and VM packaging requirements were permanently retired in commit `4839cb3`. Clean-container install smoke tests (`ubuntu`, `fedora`, `archlinux`) remain tracked under Phase 15.1.
 - [x] **7.6 Launch docs** — CHANGELOG, release notes (`docs/releases/*`), README + portal matrix (`docs/portal-support.md`), and refreshed dark/light Linear UI previews (`docs/screenshots/*`). *Depends on:* 7.5
   - 📌 **Ledger note (2026-11-25):** `CHANGELOG.md`, `SETUP.md`, `TESTING.md`, `FEATURES.md`, `DESIGN.md` (v5.0), `ARCHITECTURE.md`, `PRD.md`, and `PLAN.md` audited and synced to `0.1.0-beta.1` and the locked Linear UI. Residual launch items: PRD G3 `<= 60s` fresh-profile timed measure and live non-KDE compositor runs.
 
-**Definition of Done — Phase 7:** core MVP functionality implemented and cleanly packaged via `nfpm`; docs, CHANGELOG, and Linear UI v5.0 finalized. `7.4` now has real VAAPI encoding and short-take PRD §8 results on this host; the 60-min hardware soak and NVIDIA qualification remain open.
+**Definition of Done — Phase 7:** core MVP functionality implemented and cleanly packaged via `nfpm`; docs, CHANGELOG, and Linear UI finalized (v7.5 current). `7.4` VAAPI/Intel leg is complete (short-take + repeated soak + continuous 60-min take all pass PRD §8 — see updates above); NVIDIA qualification remains open.
 
 ---
 
@@ -376,22 +377,22 @@ optional — measured band levels are the agreed accept signal.
 - **Distribution:** General Availability exclusively via GitHub Releases shipping `.deb`, `.rpm`, and `.pkg.tar.zst` native packages (`nfpm`) + `SHA256SUMS` (+ `.sig`). Flathub, Flatpak, AppImage, tarballs, and AUR are permanently retired.
 - **Quality Gates:** 100% green CI test suites (Rust + Frontend), zero known crash bugs, full accessibility (WCAG 2.2 AA conformance), complete documentation, and fresh high-resolution video/screenshot showcases.
 
-## Current status & remaining work register (2026-12-08; refreshed after `v0.1.0-beta.7` + DESIGN v7.0 shell)
+## Current status & remaining work register (2026-12-09; refreshed after `v0.1.0-beta.9`)
 
-**Baseline:** `v0.1.0-beta.7` plus the locked Linear UI v7.0 (`DESIGN.md` v7.0; v6.2 added the 14.1 Modules settings section, v7.0 replaces the top-NavBar tri-panel geometry with the approved sidebar shell — palette/token law unchanged). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
+**Baseline:** `v0.1.0-beta.9` plus the locked Linear UI v7.5 (`DESIGN.md` v7.5, API 1.14.0; v7.0 replaced the top-NavBar tri-panel geometry with the approved sidebar shell, v7.5 governs the beta.8 studio composition — palette/token law from v6.1 unchanged). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below; broadcast (M15) shipped in beta.8 under Phase 16. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
 
-**Governing rule:** every item starts only after its governing contract files (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`) are updated in the same task and the user green-lights that task. No UI style redesign is permitted while the locked `DESIGN.md` v6.2 is in force. No new dependency is added without AGENTS §4.2 approval.
+**Governing rule:** every item starts only after its governing contract files (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`) are updated in the same task and the user green-lights that task. No UI style redesign is permitted while the locked `DESIGN.md` v7.5 is in force. No new dependency is added without AGENTS §4.2 approval.
 
-**Version note:** the `v0.9.x-beta.*` milestone tags in the phase sections below are the original planning names; the tags actually published are `v0.1.0-beta.2` … `v0.1.0-beta.7`.
+**Version note:** the `v0.9.x-beta.*` milestone tags in the phase sections below are the original planning names; the tags actually published are `v0.1.0-beta.2` … `v0.1.0-beta.9`.
 
 ### Alpha closer gates (Phases 7.4–9)
 
 | # | Work | Phase | Exit gate | Status |
 |---|---|---|---|---|
-| 1 | Hardware encoder performance qualification (VAAPI/NVENC) | 7.4 | PRD §8: dropped frames < 0.5% at 1080p60, RSS < 150 MB, A/V drift < 50 ms over 60 min | ◐ VAAPI short-take PASS on Intel (0% drops / 131 MiB / 10.6 ms); 60-min soak and NVIDIA qualification OPEN; NVENC compiles + probes but no NVIDIA host |
+| 1 | Hardware encoder performance qualification (VAAPI/NVENC) | 7.4 | PRD §8: dropped frames < 0.5% at 1080p60, RSS < 150 MB, A/V drift < 50 ms over 60 min | ◐ **VAAPI/Intel leg complete**: short-take PASS + repeated-take 30-min soak PASS (2026-12-08) + **single continuous 60-min take PASS (2026-12-09: 0/215,955 steady drops, drift 10.67 ms, peak RSS 151,508 KiB ≈ 148 MiB)**; NVIDIA/NVENC performance qualification OPEN (no NVIDIA host; compiles + probes only) |
 | 2 | Starship Control UDS runtime bridge | 8 | Live UDS server at boot, real `AppState` recording control, `.cet.jsonl` sidecar export | Code-complete; external Starship GUI/live socket proof open |
-| 3 | Native hybrid MP4 writer | 9.1 | Force-kill produces immediately playable, seekable MP4 | Code-complete; fragment boxes and EOF probe verified, full SIGKILL gate open |
-| 4 | Subprocess muxer isolation (`ssp-mux`) | 9.2 | Parent panic/webview crash finalizes file via EOF | Code-complete; EOF/ChildStdin-drop tests pass; live killed-parent SIGKILL gate open |
+| 3 | Native hybrid MP4 writer | 9.1 | Force-kill produces immediately playable, seekable MP4 | Code-complete; fragment boxes + EOF probe verified; automated killed-parent SIGKILL proof passes (see row 6) — `mpv` full-seek human proof open |
+| 4 | Subprocess muxer isolation (`ssp-mux`) | 9.2 | Parent panic/webview crash finalizes file via EOF | Code-complete; EOF/ChildStdin-drop tests pass; automated killed-parent SIGKILL proof passes (see row 6) |
 | 5 | In-take chapter markers and lossless auto-splitting | 9.3 | `ffprobe` chapter tags; gapless split | Done (code-complete) |
 | 6 | Corruption stress gate | 9 | Zero corrupt recordings under SIGKILL | Automated killed-parent SIGKILL proof passes; `mpv` full-seek human gate open |
 
@@ -407,7 +408,7 @@ optional — measured band levels are the agreed accept signal.
 | 12 | Frame-drop classification and overload banners | 12.1 | Synthetic load triggers distinct GPU/encoder warnings | Classifier + HUD/ActionRow banners wired; synthetic-load verification gate open |
 | 13 | Sub-ms latency tracing and auto-config wizard | 12.2–12.3 | Monotonic CTS/FER/PIR progression; low-end vs dGPU presets | ◐ Trace fields + stats + first-run wizard landed; monotonic assertion test, 2 s benchmark runner and iGPU-vs-dGPU live gate open |
 | 14 | Scalable canvas, replay buffer, dual output | 13.1–13.3 | Downscale quality, 30 s replay clip, synchronized 16:9 + 9:16 files | ◐ Lanczos scaler, replay buffer + HUD save, dual producer/consumer/toggle landed; GPU scaling pass, replay hotkey and live two-file sync gate open |
-| 15 | Dynamic module ABI and WebSocket/companion RPC | 14.1–14.2 | Third-party filter loads; external controller runs atomic macros | ◐ 14.1 ABI/loader/registry/properties schema + per-take source routing + properties UI (Modules settings section, API 1.11.0) landed (live third-party cdylib gate open); 14.2 code-complete (loopback WS batching + events, local WS test green; live packaged-beta.7 probe 2026-12-08: `tools/list`, status, batch, unknown-tool and subscribe all answered over `127.0.0.1:8765` — `start_recording` macro still needs a human portal-consent pass) |
+| 15 | Dynamic module ABI and WebSocket/companion RPC | 14.1–14.2 | Third-party filter loads; external controller runs atomic macros | ◐ 14.1 ABI/loader/registry/properties schema + per-take source routing + properties UI (Modules settings section, API 1.11.0) landed (live third-party cdylib gate open); 14.2 code-complete (loopback WS batching + events, local WS test green; live packaged-beta.7 probe 2026-12-08 PASS; **audit Phase 1 hardening landed: Origin/Host handshake rejection, per-run 0600 token auth, 4-client cap, bounded queues — `start_recording` macro still needs a human portal-consent pass**) |
 
 ### Stable GA (Phase 15)
 
@@ -417,7 +418,7 @@ optional — measured band levels are the agreed accept signal.
 | 17 | Documentation, localization, showcase | 15.2 | User/FFI docs, per-compositor matrix, fresh high-res assets | Open |
 | 18 | WCAG 2.2 AA and accessibility proof | 15 / §7 | Screen-reader and HUD-webview focus smoke pass | Open |
 
-**UI redesign v7 (approved 2026-12-08, in implementation):** collapsible sidebar shell (workspaces + menu deep-links, persisted collapse in `localStorage`), dashboard center (preview + region numeric inputs, mixer deck below with vertical LED meters + mix-bus bridge), right stats rail (FPS/bitrate sparklines, drops, latency, loudness, RSS via API 1.12.0), two-column short-row settings at ≥1100px, compact <1120px stacking. CPU%/A/V-drift stats fields deferred (no fabricated values).
+**UI redesign v7.5 (shipped beta.8):** collapsible sidebar shell (workspaces + menu deep-links, persisted collapse in `localStorage`), dashboard center (preview + region numeric inputs, mixer deck below with vertical LED meters + mix-bus bridge), right stats rail (FPS/bitrate sparklines, drops, latency, loudness, RSS via API 1.12.0), two-column short-row settings at ≥1100px, compact <1120px stacking, System Health page and Starship task history (API 1.13.0). CPU%/A/V-drift stats fields deferred (no fabricated values).
 
 ### Residual human/live gates
 
@@ -523,7 +524,7 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
   - Implement device ID collision detection in PipeWire graph to prevent acoustic feedback squeals when monitoring.
   - *Verify:* Speaking over desktop music smoothly ducks background audio; duplicate monitoring sink automatically mutes loop.
   - ◐ **Ducking + limiter implemented (2026-11-26):** `pipeline/ducking.rs` — `Ducker` (mic RMS > gate → desktop −12 dB, 10 ms attack / 200 ms release) and `FeedbackLimiter` (look-ahead peak clamp @0.9). Wired into `mix_rings_ducked` (worker, per track) behind `audio.ducking` (default true) + `AudioPane` toggle; default path unchanged. **Verify:** `cargo test` (181, +3) + `npm test` (320) green, clippy/typecheck/lint/check:linear/build green. **Open (human gate):** live A/B — speaking over music ducks smoothly. The device-ID collision guard is implemented (`devices_collide`: mic and desktop on the same node → desktop auto-muted + `collisionMuted` in `audio_json`); the live duplicate-monitor loop test remains a human gate.
-- [ ] **11.4 True Peak Metering & Broadcast Faders**
+- [ ] **11.4 True Peak Metering & Broadcast Faders** *(code landed; exit gate open — see notes)*
   - ITU-R BS.1770-4 4x oversampling True Peak meter calculation to detect inter-sample clipping; `IEC_60_268_18` fader scaling.
   - *Verify:* High-frequency near-0dBFS signal correctly detects inter-sample peaks in UI meters.
   - ◐ **Metering core landed (2026-11-26, pure Rust, no dep):** `pipeline/loudness.rs` — K-weighting (BS.1770 48 kHz biquads) → 400 ms 75%-overlap gated blocks → integrated LUFS (`LoudnessMeter`), and 4× windowed-sinc oversampled `true_peak` (catches inter-sample peaks). **Verify:** `cargo test` (187, +3) + clippy -D warnings + --no-default green. **Remaining:** the `IEC_60_268_18` fader taper (UI nicety) and the live near-0 dBFS inter-sample UI check.
@@ -536,23 +537,24 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 > **Milestone Tag:** `v0.9.2-beta.1`  
 > **Goal:** Transparent hardware performance telemetry eliminating guesswork when frames are dropped.
 
-- [ ] **12.1 Granular Frame-Drop Classification & Overload Banners**
+- [ ] **12.1 Granular Frame-Drop Classification & Overload Banners** *(code landed; exit gate open — see notes)*
   - Distinguish between **Rendering Lag** (GPU render loop >16.6ms), **Encoding Lag** (encoder queue overflow), and **Capture Starvation**.
   - Surface actionable, human-friendly warning banners in HUD and ActionRow when thresholds are exceeded.
   - *Verify:* Synthetic load correctly triggers separate "GPU busy" vs "Encoder overloaded" diagnostic warnings.
   - ◐ **Classifier core landed (2026-11-26, pure Rust, no dep):** `pipeline/drops.rs` — `DropClass` (None/Capture/Encoder) + `DropClassifier` (dominant cause + share from the per-window deltas of the capture vs encode drop counters). **Verify:** `cargo test` (188, +4) + clippy -D warnings + --no-default green. **Remaining (wiring):** thread a shared capture-drop counter (portal→pipewire `FrameCounting.note_drop`), classify at the stats emit into `StatsSnapshot`/`RecordingStatsEvt` (`dropClass`/`dropRatio`), and render the HUD/ActionRow overload banner.
   - ◐ **Wired (2026-11-26):** `StreamGuard`/`CaptureHandle`/`LiveSource` expose a shared capture-drop `Arc<AtomicU64>` (incremented in `FrameCounting.note_drop`); `capture_take` runs `DropClassifier` at the stats emit; `RecordingStats` wire + `RecordingStatsEvt` carry `dropClass`/`dropRatio` (and the 11.4 `lufs`/`truePeak` that were previously not mapped); `formatStats` appends "Encoder overloaded"/"Capture starvation" when a tier dominates. **Verify:** `cargo test` (189) + `npm test` (320) + typecheck/lint/check:linear/build green, --no-default green. **Remaining:** the synthetic-load verify (drive capture + encoder drops and confirm the two distinct banners) — a live/integration gate.
-- [ ] **12.2 Sub-Millisecond Pipeline Latency Tracing**
+- [ ] **12.2 Sub-Millisecond Pipeline Latency Tracing** *(code landed; exit gate open — see notes)*
   - Instrument `EncodedPacket` with CTS (Composition Timestamp), FER (Frame Encode Request), FERC (Encode Complete), and PIR (Packet Interleaved).
   - *Verify:* Automated latency assertion test confirms monotonic sub-ms progression across the pipeline.
   - ◐ **Core landed (2026-11-26, pure Rust, no dep):** `pipeline/latency.rs` — `LatencyTrace` (CTS/FER/FERC/PIR + `encode_us`/`mux_us`/`total_us` deltas) and `LatencyMeter` (rolling per-stage averages). **Verify:** `cargo test` (194, +3) + clippy -D warnings + --no-default green. **Remaining (wiring):** add the four timestamps to `EncodedPacket` (set CTS at capture, FER/FERC in the encoder drain, PIR in the muxer), feed a `LatencyMeter` at the stats emit, and the monotonic sub-ms assertion test.
   - ◐ **Wired (2026-11-26):** `EncodedPacket.latency: LatencyTrace` (default in the 3 encoder drains); `capture_take` stamps CTS/FER/FERC/PIR (PIR≈FERC, the child muxes inline) and feeds a `LatencyMeter`; `RecordingStats`/`RecordingStatsEvt` carry `encodeLatencyUs` (mean encode-stage µs). **Verify:** `cargo test` (192) + `npm test` (320) + typecheck/lint/check:linear/build green, --no-default green. **Remaining:** the explicit monotonic sub-ms assertion test over a synthetic take (the stage-delta unit tests already cover the math).
-- [ ] **12.3 Empirical Hardware Auto-Configuration Wizard**
+- [ ] **12.3 Empirical Hardware Auto-Configuration Wizard** *(code landed; exit gate open — see notes)*
   - 2-second benchmark on first run testing encoder throughput and portal resolution.
   - Auto-selects optimal defaults (resolution, FPS, encoder backend, preset) tailored to detected GPU power.
   - *Verify:* Low-end iGPU vs discrete dGPU configurations choose appropriate presets automatically.
   - ◐ **Capability core landed (2026-11-26, pure Rust, no dep):** `pipeline/autoconfig.rs` — `recommend(vaapi, nvenc)` → `Recommendation { encoder, preset_id, reason }` (VAAPI→YouTube 1080p60, then NVENC→YouTube, else CPU x264→Discord 720p30 lighter target). +4 tests (incl. preset-id existence). Also gated `pipeline/composite` behind `encode` (it is encode-only), fixing a latent `--no-default-features` break. **Verify:** `cargo test` (196) + clippy -D warnings + --no-default green. **Remaining:** the 2 s empirical throughput benchmark, the first-run wizard UI, and the iGPU-vs-dGPU verify.
   - ◐ **Benchmark decision landed (2026-11-26):** `autoconfig::pick_fastest(&[(encoder, fps)])` selects the highest-throughput encoder from measured samples (empty/zero → None → capability fallback). +2 tests. **Verify:** `cargo test` (198) + clippy -D warnings green. **Remaining (live/UI-gated):** the 2 s encode-timing runner that produces the samples, the first-run wizard surface (touches the locked Linear UI → design approval), and the iGPU-vs-dGPU verify.
+  - ◐ **Phase 5 trace:** `autoconfig_recommend` is wired (registered both feature sets, consumed by `FirstRunWizard`); `pick_fastest` is **test-only dead code today** — no production caller feeds it benchmark samples (the 2 s runner is the missing piece, not the decision logic).
   - ◐ **Wizard landed (2026-11-26):** `autoconfig_recommend` IPC command (capability probe → encoder+preset, feature-aware so it works in count-only builds) + `FirstRunWizard` (a single Linear card over the scrim: recommended encoder/preset, "Use recommended" → `setPreset` + `setFirstRunCompleted`, and a quiet Skip). Shown from `App` when `prefs.firstRunCompleted === false`; reuses locked Linear components/tokens (no design change). **Verify:** `cargo test` (198) + `npm test` (320) + typecheck/lint/check:linear/build green, --no-default green. **Remaining:** the 2 s encode-timing runner (feeds `pick_fastest`) and the iGPU-vs-dGPU live verify.
 
 ---
@@ -562,12 +564,12 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 > **Milestone Tag:** `v0.9.3-beta.1`  
 > **Goal:** Support creator workflows: instant replay clips, independent canvas downscaling, and vertical shorts.
 
-- [ ] **13.1 Decoupled Base Canvas vs Scaled Output Resolutions**
+- [ ] **13.1 Decoupled Base Canvas vs Scaled Output Resolutions** *(code landed; exit gate open — see notes)*
   - Separate internal composition resolution (e.g. 4K / 1440p) from final encoded resolution (e.g. 1080p).
   - GPU-accelerated scaling passes (Bicubic, Lanczos, Area) on the render thread.
   - *Verify:* 4K canvas downscaled to 1080p outputs high-detail video with zero CPU scaling penalty.
   - ◐ **Scaler algorithm landed (2026-11-26, pure Rust, no dep):** `pipeline/scaler.rs` — `choose(src, dst)` picks **Lanczos** for downscale (the quality-critical 1440p→1080p case) and **Bicubic** otherwise; the hw encoder's swscale context now uses it (was hardcoded BILINEAR). +2 tests. **Verify:** `cargo test` (205) + clippy -D warnings + --no-default green. **Remaining:** the GPU-side scaling pass (the current scale is the swscale CPU/GPU upload path) and the 4K→1080p zero-CPU-penalty live verify.
-- [ ] **13.2 Instant Replay Buffer**
+- [ ] **13.2 Instant Replay Buffer** *(code landed; exit gate open — see notes)*
   - Circular RAM ring buffer caching the rolling last $N$ seconds of video/audio (e.g. 30 seconds / 512 MB).
   - Single hotkey or HUD button dumps the buffer asynchronously to disk as an independent highlight clip.
   - *Verify:* Triggering save replay generates a playable, gapless 30-second clip without interrupting ongoing capture.
@@ -591,14 +593,16 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 > **Milestone Tag:** `v0.9.4-beta.1` $\rightarrow$ `v0.9.5-beta.closer`  
 > **Goal:** Safe extensibility and companion control surfaces without compromising core app stability.
 
-- [ ] **14.1 Dynamic Module Loading ABI (`ssp-module`)**
+- [ ] **14.1 Dynamic Module Loading ABI (`ssp-module`)** *(code landed; exit gate open — see notes)*
   - C-compatible dynamic library (`.so`) plugin loader for custom video filters and audio processors.
   - Dynamic properties UI engine automatically maps C module parameters to Linear React settings dialogs.
   - *Verify:* Sample third-party filter plugin loads, registers source node, and renders interactive sliders in UI.
   - ◐ **ABI + loader landed (2026-11-26, `libloading`, `encode`):** `capture/ssp-module.h` (stable C-ABI: `SspModuleFrame` + `SspModuleApi` vtable, `abi_version`) and `capture/module.rs` — `ModuleHandle::load` (dlopen, resolve `ssp_module_api`, version check, `init`), `process` (in-place, typed error), `Drop`→`deinit`, `load_dir` (registry dir scan, bad modules skipped). +2 tests. **Verify:** `cargo test` (209) + clippy -D warnings + --no-default green. **Remaining:** the `[modules]` settings registry + capture-source routing through a module + the dynamic-properties UI + the live cdylib load/process gate.
   - ◐ **Registry landed (2026-11-26):** `settings::ModuleEntry` + `Settings.modules` (default empty) + `module::load_enabled` (loads each enabled dir); mirrored in `types/ipc.ts`. **Verify:** `cargo test` (210) + `npm test` (320) + clippy -D warnings/typecheck/lint/check:linear/build green. **Remaining:** capture-source routing through a loaded module + the dynamic-properties UI + the live cdylib gate.
   - ◐ **Properties schema engine landed (2026-11-27, commit `5da6b0d`):** `capture/module.rs` dynamic-property schema helpers + `src-tauri/src/capture/ssp-module.h` ABI additions, with the root `Cargo.lock` version fix that unblocked the beta.5 release.
+  - ◐ **Phase 5 trace:** take-start routing is wired (`load_enabled` in `start_inner`, per-frame `apply` on the worker); fixture cdylib tests prove load+process+fail-typed at ABI level. The remaining gate is a *third-party* (externally built) plugin loaded live — no such artifact exists in-repo to test with.
   - ◐ **Source routing landed (2026-12-05):** `RecordingHandle::start_inner` loads `load_enabled(&settings.modules)` once per take and `capture_take` applies each module in order before encode. A process failure removes that module for the take and logs it; the recording continues. Fixture cdylib tests compile with `rustc --crate-type cdylib`, load through the real loader, mutate a host frame in place, and prove the take path completes.
+  - ◐ **Trust hardening landed (2026-12-09, audit Phase 3):** directory/file trust inspection (current-uid, not group/world-writable, regular files only, canonical containment), SHA-256 pins recorded on enable with fail-closed loading, `modules_list` metadata loaded off-thread with a 5 s timeout (no `dlopen` on the IPC thread), and `ParamSpec` null/range/count guards. Helper-process isolation remains future work.
   - ◐ **Properties UI landed (2026-12-06, DESIGN v6.2 additive):** `cmd://modules_list` + `cmd://module_params_set` (API 1.11.0) feed an 8th **Modules** settings section (`ModulesPane`) that renders each enabled directory's params as the shared `--primary` slider / flat `Switch`; overrides persist via `ModuleEntry.params`. **Remaining:** a real third-party cdylib load + live recording gate (human).
 - [x] **14.2 Remote Control WebSocket RPC & Companion Protocol** *(code-complete 2026-12-02; loopback-only trust boundary documented)*
   - Complete Starship Control UDS bridge (shared tool dispatcher) and expose an opt-in, loopback-only WebSocket server for local companion controllers. No HTTP/cloud/WAN listener; UDS keeps its same-uid check, WS is loopback-only with no uid guarantee (`SO_PEERCRED` is AF_UNIX-only); no UI toggle while the Linear UI is locked.
@@ -617,11 +621,30 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 
 - [ ] **15.1 Production Hardening & Locked Distro Release Verification**
   - Lock releases exclusively to native `.deb`, `.rpm`, and `.pkg.tar.zst` (`packaging/nfpm.yaml` + `zvirox/release-workflows`) + `SHA256SUMS` / `.sig` verified via CI clean containers (`ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest`, `archlinux:latest`). AppImage, Flatpak, Flathub, AUR, and VM package tests are permanently excluded.
+  - **Phase 5 evidence (2026-12-09):** beta.8 tag run passed per-distro builds + clean-container tests (Ubuntu 24.04/Fedora/Arch) and published signed `SHA256SUMS.sig` — signing is live. Remaining: documented clean install/uninstall run per distro (recorded evidence, not just smoke) and upgrade-path verification.
   - **Release lockfile gate (2026-12-02):** `release.yml` runs a caller-side `validate-lock` job (`cargo metadata --locked --manifest-path src-tauri/Cargo.toml`) and makes the reusable packaging job depend on it; `ci.yml` runs the same check on main. Added after `v0.1.0-beta.5` failed when a version bump left the root `Cargo.lock` stale.
 - [ ] **15.2 Documentation, Localization & Showcase Assets**
   - Complete user guide, developer FFI docs, and verified per-compositor capability matrices.
   - High-resolution UI showcase media and release announcement for r/unixporn, Hyprland, and Linux creator communities.
 - **Stable Definition of Done:** General Availability release tagged `v1.0.0` with all 14 phases delivered and verified.
+
+---
+
+### Phase 16 — Broadcast (M15) (Strict Beta Track, shipped beta.8)
+
+> **Milestone Tag:** `v0.1.0-beta.8` (scope pulled forward from V2 by explicit PRD M15 decision, 2026-12-08)
+> **Goal:** Publish one user-started, single-destination RTMP/RTMPS broadcast from the chosen portal source with configured audio. Recording and broadcasting are mutually exclusive. Stream keys are session-only, never persisted or logged.
+
+- [x] **16.1 Session-only single-destination publisher** *(code-complete beta.8; local RTMP receiver verified H.264+AAC)*
+  - `broadcast.rs` publisher state machine + `ssp-mux` RTMP output (`tls_verify=1`, non-rtmp(s)/NUL rejected), `StreamView` with connection status/retry/stop, `stream/ended` event (API 1.14.0), `reserve_broadcast` mutual exclusion with recording.
+- [x] **16.2 Reconnect resilience** *(code-complete 2026-12-09, audit B1; policy unit-tested — live drop test folded into 16.5)*
+  - The `for attempt in 0..3` loop never resets after a healthy live period: a broadcast gets 3 connection attempts for its whole life. Reset after sustained `live` time; exponential backoff (1/2/4/8…s, cap 30 s) within a configurable window. *Verify:* fake receiver drops twice then stays up; long stream survives 5 drops.
+- [x] **16.3 Publish-failure reasons** *(code-complete 2026-12-09, audit B2: typed `reason` on stream status)*
+  - `start_publishing` errors are silently discarded (`if let Ok(info)`). Log every failure and carry a typed reason (`stream.auth` / `stream.dns` / `stream.tls` / `stream.refused`) to `stream_status` and the UI. No raw backend strings to the UI (AGENTS §4.9).
+- [x] **16.4 Stop responsiveness + destination rules** *(code-complete 2026-12-09, audit B7/B8/S6: interruptible connect/backoff, query-preserving endpoints, raw key paths, plaintext-RTMP warning)*
+  - `stream_stop` must interrupt a blocked connect (kill child) instead of waiting out the ack timeout; allow endpoint query strings; encode keys per provider rules; warn in the UI when the endpoint is plaintext `rtmp://`.
+- [ ] **16.5 Provider & device verification** *(human gate)*
+  - Verified receiver playback per provider preset, physical end-to-end device check, upgrade-path check, fractional-scaling check. Provider presets stay disabled until receiver verification passes (PRD M15).
 
 ---
 

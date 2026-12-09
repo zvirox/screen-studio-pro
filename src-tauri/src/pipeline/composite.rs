@@ -11,12 +11,27 @@ pub fn apply_region_crop(
         return Ok(frame);
     };
 
-    // Validate the region against the frame dimensions.
-    if region.x + region.w > frame.width || region.y + region.h > frame.height {
+    // Validate the region against the frame dimensions (u64 math: the
+    // u32 sums can overflow on hostile rects).
+    if region.x as u64 + region.w as u64 > frame.width as u64
+        || region.y as u64 + region.h as u64 > frame.height as u64
+    {
         return Err(CoreError::capture(
             "capture.region_invalid",
             false,
             "Region rect exceeds frame bounds.",
+        ));
+    }
+    // Audit Phase 5: a truncated/short capture buffer must be a typed
+    // error, never a slice panic (release builds use panic = "abort").
+    let needed = (frame.stride as usize)
+        .checked_mul(frame.height as usize)
+        .filter(|n| frame.data.len() >= *n);
+    if needed.is_none() || (frame.stride as usize) < frame.width as usize * frame.layout.bpp() {
+        return Err(CoreError::capture(
+            "capture.frame_truncated",
+            false,
+            "Captured frame is incomplete.",
         ));
     }
 
@@ -72,12 +87,31 @@ pub fn overlay_camera(
     let cam_bpp = camera.layout.bpp();
     let src_bpp = source.layout.bpp();
 
+    // Audit Phase 5: zero-size PiP would divide by zero below; truncated
+    // camera/source buffers would panic on indexing (panic = "abort").
+    if pip_w == 0 || pip_h == 0 {
+        return Ok(());
+    }
+    let cam_needed = (camera.stride as usize).checked_mul(camera.height as usize);
+    let src_needed = (source.stride as usize).checked_mul(source.height as usize);
+    if cam_needed.is_none_or(|n| camera.data.len() < n)
+        || (camera.stride as usize) < camera.width as usize * cam_bpp
+        || src_needed.is_none_or(|n| source.data.len() < n)
+        || (source.stride as usize) < source.width as usize * src_bpp
+    {
+        return Err(CoreError::capture(
+            "capture.frame_truncated",
+            false,
+            "Captured frame is incomplete.",
+        ));
+    }
+
     // Clamp overlay to source bounds — a partial overlay at an edge is
     // still drawn (the corner-snap guides keep it inside, but defensive).
     let start_x = x.min(source.width);
     let start_y = y.min(source.height);
-    let end_x = (x + pip_w).min(source.width);
-    let end_y = (y + pip_h).min(source.height);
+    let end_x = x.saturating_add(pip_w).min(source.width);
+    let end_y = y.saturating_add(pip_h).min(source.height);
 
     if start_x >= end_x || start_y >= end_y {
         return Ok(()); // completely off-screen
@@ -316,6 +350,36 @@ mod tests {
         let center_offset = 50 * source.stride as usize + 50 * 4;
         let red = source.data[center_offset + 2];
         assert!(red > 100 && red < 160, "expected ~128, got {red}");
+    }
+
+    #[test]
+    fn truncated_frames_are_typed_errors_not_panics() {
+        // Short pixel buffer: crop must refuse, not slice-panic.
+        let mut frame = make_frame(640, 360, 0x7f);
+        frame.data.truncate(1000);
+        let region = RegionRect {
+            x: 0,
+            y: 0,
+            w: 320,
+            h: 180,
+        };
+        let err = apply_region_crop(frame, Some(region)).unwrap_err();
+        assert_eq!(err.code(), "capture.frame_truncated");
+
+        // Zero-size PiP box: no-op, not a divide-by-zero.
+        let mut source = make_frame(100, 100, 0x00);
+        let camera = make_bgra_frame(64, 64, 0xff, 0xff, 0xff, 0xff);
+        overlay_camera(&mut source, &camera, 0, 0, 0, 0, PipShape::Circle).unwrap();
+        assert!(source.data.iter().all(|&b| b == 0x00));
+
+        // Truncated camera buffer: typed error, source untouched.
+        let mut short_cam = make_bgra_frame(640, 480, 0xff, 0xff, 0xff, 0xff);
+        short_cam.data.truncate(64);
+        let mut source2 = make_frame(200, 200, 0x00);
+        let err =
+            overlay_camera(&mut source2, &short_cam, 0, 0, 100, 56, PipShape::Circle).unwrap_err();
+        assert_eq!(err.code(), "capture.frame_truncated");
+        assert!(source2.data.iter().all(|&b| b == 0x00));
     }
 
     #[test]

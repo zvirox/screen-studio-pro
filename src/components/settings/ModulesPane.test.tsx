@@ -48,7 +48,9 @@ describe("ModulesPane (14.1)", () => {
       {
         dir: "/plugins",
         enabled: true,
-        params: [
+        error: null,
+      files: [],
+      params: [
           { name: "gain", kind: "float", min: 0, max: 2, default: 1, value: 1 },
           { name: "invert", kind: "bool", min: 0, max: 0, default: 0, value: false },
         ],
@@ -65,7 +67,9 @@ describe("ModulesPane (14.1)", () => {
       {
         dir: "/plugins",
         enabled: true,
-        params: [{ name: "gain", kind: "float", min: 0, max: 2, default: 1, value: 1 }],
+        error: null,
+      files: [],
+      params: [{ name: "gain", kind: "float", min: 0, max: 2, default: 1, value: 1 }],
       },
     ]);
     render(<ModulesPane />);

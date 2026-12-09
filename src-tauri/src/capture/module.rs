@@ -8,6 +8,10 @@
 //! thread — never on the PipeWire producer thread (ARCHITECTURE §6: the
 //! producer never blocks). A module that errors is disabled for the rest of
 //! the take by the caller; the take itself never fails for a module fault.
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Read as _;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use crate::util::error::CoreError;
@@ -75,22 +79,35 @@ pub enum ParamKind {
 impl ParamSpec {
     /// Map a C descriptor to a host spec (pure; the UI renders from this).
     #[allow(dead_code)]
-    pub(crate) fn from_c(p: &ModuleParam) -> Self {
+    pub(crate) fn from_c(p: &ModuleParam) -> Option<Self> {
+        // Audit B5: the descriptor comes from untrusted native code —
+        // a null name, unknown kind, inverted or non-finite range is a
+        // malformed descriptor, never UB in the host.
+        if p.name.is_null() {
+            return None;
+        }
         let name = unsafe { std::ffi::CStr::from_ptr(p.name) }
             .to_string_lossy()
             .into_owned();
+        if name.is_empty() {
+            return None;
+        }
         let kind = match p.type_ {
+            0 => ParamKind::Float,
             1 => ParamKind::Int,
             2 => ParamKind::Bool,
-            _ => ParamKind::Float,
+            _ => return None,
         };
-        Self {
+        if !p.min.is_finite() || !p.max.is_finite() || !p.def.is_finite() || p.min > p.max {
+            return None;
+        }
+        Some(Self {
             name,
             kind,
             min: p.min,
             max: p.max,
-            default: p.def,
-        }
+            default: p.def.clamp(p.min, p.max),
+        })
     }
 }
 
@@ -114,6 +131,22 @@ pub struct ModuleHandle {
 impl ModuleHandle {
     /// dlopen a module and resolve its `ssp_module_api` vtable.
     pub fn load(path: &Path) -> Result<Self, CoreError> {
+        // Audit S2 defense in depth: never dlopen a symlink or non-file,
+        // even if a caller skipped the directory inspection.
+        let meta = std::fs::symlink_metadata(path).map_err(|err| {
+            CoreError::capture(
+                "module.load_failed",
+                false,
+                format!("module load failed: {err}"),
+            )
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(CoreError::capture(
+                "module.load_failed",
+                false,
+                "module is not a regular file".to_string(),
+            ));
+        }
         let lib = unsafe { libloading::Library::new(path) }.map_err(|err| {
             CoreError::capture(
                 "module.load_failed",
@@ -165,14 +198,25 @@ impl ModuleHandle {
     }
 
     /// The module's dynamic-property descriptors (14.1), for the UI engine.
+    /// Audit B5: `param_count` is untrusted — capped at MAX_PARAMS and a
+    /// null array yields no specs instead of a wild read.
     #[allow(dead_code)]
     pub fn params(&self) -> Vec<ParamSpec> {
-        let n = self.api.param_count as usize;
-        if n == 0 || self.api.params.is_null() {
+        const MAX_PARAMS: usize = 256;
+        if self.api.params.is_null() {
             return Vec::new();
         }
+        let declared = self.api.param_count as usize;
+        if declared > MAX_PARAMS {
+            tracing::warn!(
+                path = %self.path.display(),
+                declared,
+                "module param_count exceeds cap; truncating"
+            );
+        }
+        let n = declared.min(MAX_PARAMS);
         (0..n)
-            .map(|i| ParamSpec::from_c(unsafe { &*self.api.params.add(i) }))
+            .filter_map(|i| ParamSpec::from_c(unsafe { &*self.api.params.add(i) }))
             .collect()
     }
 
@@ -181,7 +225,7 @@ impl ModuleHandle {
     pub fn process(&self, frame: &mut ModuleFrame) -> Result<(), CoreError> {
         let f = self.api.process.ok_or_else(|| {
             CoreError::capture(
-                "module.load_failed",
+                "module.process_failed",
                 false,
                 "module has no process fn".to_string(),
             )
@@ -191,7 +235,7 @@ impl ModuleHandle {
             Ok(())
         } else {
             Err(CoreError::capture(
-                "module.load_failed",
+                "module.process_failed",
                 false,
                 format!("module process failed: {rc}"),
             ))
@@ -248,17 +292,122 @@ impl Drop for ModuleHandle {
     }
 }
 
-/// Load every `*.so` in a module directory (the `[modules]` registry `dir`).
-/// Failures are logged and skipped — one bad module never blocks the rest.
-pub fn load_dir(dir: &Path) -> Vec<ModuleHandle> {
-    let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
+/// SHA-256 (hex) of a file's bytes, streamed. `None` when unreadable.
+pub(crate) fn sha256_file(path: &Path) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(_) => return None,
+        }
+    }
+    Some(
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
+}
+
+/// Audit S2 trust inspection for one module directory. Returns the
+/// regular `.so` files eligible for hashing/loading, or a human reason
+/// the whole directory is refused. Rules: real directory (no symlink),
+/// owned by the current uid, not group/world-writable; each `.so` a
+/// regular file (symlinks skipped) canonically inside the directory.
+pub fn inspect_module_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let meta =
+        std::fs::symlink_metadata(dir).map_err(|_| "module directory unavailable".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("module directory is not a real directory".into());
+    }
+    let owner = crate::starship_bridge::current_uid();
+    if owner.is_some() && meta.uid() != owner.unwrap() {
+        return Err("module directory is not owned by the current user".into());
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err("module directory is group/world-writable".into());
+    }
+    let canon_dir =
+        std::fs::canonicalize(dir).map_err(|_| "module directory unavailable".to_string())?;
+    let entries = std::fs::read_dir(dir).map_err(|_| "module directory unavailable".to_string())?;
+    let mut files = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) != Some("so") {
             continue;
+        }
+        let Ok(m) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if m.file_type().is_symlink() || !m.is_file() {
+            tracing::warn!(path = %path.display(), "module file skipped: not a regular file");
+            continue;
+        }
+        match std::fs::canonicalize(&path) {
+            Ok(canon) if canon.parent() == Some(canon_dir.as_path()) => files.push(path),
+            _ => {
+                tracing::warn!(path = %path.display(), "module file skipped: escapes its directory")
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Audit S2: filename → SHA-256 map for a trusted directory (recorded as
+/// pins when the user enables the entry). Hashing only — never dlopens.
+pub fn fingerprint_dir(dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let files = inspect_module_dir(dir)?;
+    let mut out = BTreeMap::new();
+    for path in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        match sha256_file(&path) {
+            Some(hash) => {
+                out.insert(name, hash);
+            }
+            None => return Err("module file unreadable".into()),
+        }
+    }
+    Ok(out)
+}
+
+/// Load every trusted, pin-matching `*.so` in a module directory (the
+/// `[modules]` registry `dir`). Fail-closed (audit S2): untrusted
+/// directories, unpinned files, and hash mismatches are refused with a
+/// logged reason; one bad module never blocks the rest.
+pub fn load_dir(dir: &Path, pins: &BTreeMap<String, String>) -> Vec<ModuleHandle> {
+    let mut out = Vec::new();
+    let files = match inspect_module_dir(dir) {
+        Ok(files) => files,
+        Err(reason) => {
+            tracing::warn!(dir = %dir.display(), reason, "module directory refused");
+            return out;
+        }
+    };
+    for path in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        let Some(expected) = pins.get(&name) else {
+            tracing::warn!(path = %path.display(), "module skipped: no recorded trust pin");
+            continue;
+        };
+        match sha256_file(&path) {
+            Some(actual) if &actual == expected => {}
+            Some(_) => {
+                tracing::warn!(path = %path.display(), "module skipped: SHA-256 changed since trust was recorded");
+                continue;
+            }
+            None => {
+                tracing::warn!(path = %path.display(), "module skipped: unreadable for hashing");
+                continue;
+            }
         }
         match ModuleHandle::load(&path) {
             Ok(m) => out.push(m),
@@ -272,7 +421,7 @@ pub fn load_dir(dir: &Path) -> Vec<ModuleHandle> {
 pub fn load_enabled(entries: &[crate::settings::ModuleEntry]) -> Vec<ModuleHandle> {
     let mut out = Vec::new();
     for entry in entries.iter().filter(|e| e.enabled) {
-        out.extend(load_dir(Path::new(&entry.dir)));
+        out.extend(load_dir(Path::new(&entry.dir), &entry.pins));
     }
     out
 }
@@ -290,7 +439,7 @@ mod tests {
     #[test]
     fn empty_dir_loads_nothing() {
         let dir = tempfile::tempdir().expect("tmp");
-        assert!(load_dir(dir.path()).is_empty());
+        assert!(load_dir(dir.path(), &BTreeMap::new()).is_empty());
     }
 
     #[test]
@@ -299,6 +448,7 @@ mod tests {
             dir: "/nonexistent".into(),
             enabled: false,
             params: Default::default(),
+            pins: Default::default(),
         }];
         assert!(load_enabled(&entries).is_empty());
     }
@@ -313,7 +463,7 @@ mod tests {
             max: 1.0,
             def: 0.5,
         };
-        let spec = ParamSpec::from_c(&p);
+        let spec = ParamSpec::from_c(&p).expect("valid descriptor maps");
         assert_eq!(spec.name, "threshold");
         assert_eq!(spec.kind, ParamKind::Int);
         assert_eq!(spec.default, 0.5);
@@ -491,7 +641,7 @@ pub static ssp_module_api: Api = Api {
         let handle = ModuleHandle::load(&so).expect("fixture loads");
         let mut frame = test_frame(0x0F);
         let err = handle.apply(&mut frame).expect_err("process rc != 0");
-        assert_eq!(err.code(), "module.load_failed");
+        assert_eq!(err.code(), "module.process_failed");
         assert!(
             frame.data.iter().all(|&b| b == 0x0F),
             "frame untouched on failure"
@@ -505,8 +655,78 @@ pub static ssp_module_api: Api = Api {
         std::fs::write(dir.path().join("libsspmod_garbage.so"), b"not a library")
             .expect("write garbage");
         std::fs::write(dir.path().join("README.txt"), b"ignored").expect("write txt");
-        let loaded = load_dir(dir.path());
+        let pins = fingerprint_dir(dir.path()).expect("fixture dir fingerprints");
+        let loaded = load_dir(dir.path(), &pins);
         assert_eq!(loaded.len(), 1, "valid module loads, garbage skipped");
         assert!(loaded[0].path.ends_with("libsspmod_invert.so"));
+    }
+
+    #[test]
+    fn param_from_c_rejects_null_name_and_inverted_range() {
+        let null_name = ModuleParam {
+            name: std::ptr::null(),
+            type_: 0,
+            min: 0.0,
+            max: 1.0,
+            def: 0.5,
+        };
+        assert!(ParamSpec::from_c(&null_name).is_none());
+        let cname = std::ffi::CString::new("x").expect("cstr");
+        let inverted = ModuleParam {
+            name: cname.as_ptr(),
+            type_: 0,
+            min: 2.0,
+            max: 1.0,
+            def: 1.5,
+        };
+        assert!(ParamSpec::from_c(&inverted).is_none());
+        let bad_kind = ModuleParam {
+            type_: 99,
+            ..inverted
+        };
+        assert!(ParamSpec::from_c(&bad_kind).is_none());
+    }
+
+    #[test]
+    fn world_writable_and_symlinked_dirs_are_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(dir.path().join("libx.so"), b"bytes").expect("write");
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777))
+            .expect("chmod");
+        assert!(fingerprint_dir(dir.path()).is_err());
+        assert!(load_dir(dir.path(), &BTreeMap::new()).is_empty());
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+            .expect("restore");
+        // Symlinked .so is skipped even in a trusted directory.
+        let target = dir.path().join("target.bin");
+        std::fs::write(&target, b"bytes").expect("write target");
+        std::os::unix::fs::symlink(&target, dir.path().join("liblink.so")).expect("symlink");
+        let files = inspect_module_dir(dir.path()).expect("dir inspects");
+        assert!(
+            files.iter().all(|f| f.file_name().unwrap() != "liblink.so"),
+            "symlinked module must be excluded: {files:?}"
+        );
+        assert!(
+            !fingerprint_dir(dir.path())
+                .expect("fingerprint")
+                .contains_key("liblink.so")
+        );
+    }
+
+    #[test]
+    fn hash_mismatch_refuses_the_module() {
+        let dir = tempfile::tempdir().expect("tmp");
+        build_fixture(dir.path(), "invert", INVERT_SRC);
+        let mut wrong = fingerprint_dir(dir.path()).expect("fingerprint");
+        for v in wrong.values_mut() {
+            *v = "0".repeat(64);
+        }
+        assert!(
+            load_dir(dir.path(), &wrong).is_empty(),
+            "changed hash must refuse"
+        );
+        let right = fingerprint_dir(dir.path()).expect("fingerprint");
+        assert_eq!(load_dir(dir.path(), &right).len(), 1);
     }
 }

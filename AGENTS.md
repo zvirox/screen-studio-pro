@@ -7,9 +7,9 @@ This file is the first thing any AI assistant reads. It binds every session, eve
 ## 1. Project Summary (5 lines)
 
 1. ScreenStudio Pro is an open-source screen recording app for Linux (Wayland-first), built to give riced-desktop users (Hyprland, niri, MangoWC, KDE) a modern-looking alternative to OBS.
-2. Current MVP scope: recording only — monitor/window/region capture, mic + desktop audio, webcam PiP, floating HUD, hardware encoders (VAAPI/NVENC/x264), MKV→MP4 output, library of recent recordings. Streaming and scenes are V2, not now.
+2. Current scope: recording — monitor/window/region capture, mic + desktop audio, webcam PiP, floating HUD, hardware encoders (VAAPI/NVENC/x264), MKV→MP4 output, library of recent recordings — plus the approved beta surface: single-destination session-only RTMP/RTMPS broadcast (PRD M15), the `ssp-module` dynamic host (14.1), and the Starship/companion bridges (§7/§8). Scenes/compositor and the editor remain V2, not now.
 3. Architecture: Tauri 2 desktop app — Rust core does all capture/encode (PipeWire, portals), React webview renders UI only and never touches video frames.
-4. The visible UI follows the **finalized, locked Unified Linear-Style Design System** (`DESIGN.md` v6.1): flat opaque surfaces, 1px hairline borders, dark default with light parity, Inter + JetBrains Mono typography, no blur or translucent surfaces, and one explicit card-shadow token. `src/styles/linear-theme.css` owns the shared palette (byte-identical across the six apps, **no green or teal** — positive states use sky), `src/styles/app-accent.css` owns this app's single primary accent (**Studio Burgundy**), `src/styles/recording-tokens.css` owns the recording-only red, and `src/tailwind.css` maps tokens to utilities. Alpha is limited to the scrim, chart-fade, and card-shadow tokens. This app renders **no charts** (ECharts removed); telemetry is stat cards, a status pill and one progress bar. `npm run check:linear` enforces these rules (including no-green, no-foreign-primary, no-charts and token-sync). Studio Burgundy is the primary accent (Record CTA, switch, faders, selection, focus); Broadcast Signal Red is reserved for the live recording indicator and timer.
+4. The visible UI follows the **finalized, locked Unified Linear-Style Design System** (`DESIGN.md` v7.5): flat opaque surfaces, 1px hairline borders, dark default with light parity, Inter + JetBrains Mono typography, no blur or translucent surfaces, and one explicit card-shadow token. `src/styles/linear-theme.css` owns the shared palette (byte-identical across the six apps, **no green or teal** — positive states use sky), `src/styles/app-accent.css` owns this app's single primary accent (**Studio Burgundy**), `src/styles/recording-tokens.css` owns the recording-only red, and `src/tailwind.css` maps tokens to utilities. Alpha is limited to the scrim, chart-fade, and card-shadow tokens. This app renders **no chart library** (ECharts removed); telemetry is stat cards with flat sparkline polylines, a status pill and one progress bar. `npm run check:linear` enforces these rules (including no-green, no-foreign-primary, no-charts and token-sync). Studio Burgundy is the primary accent (Record CTA, switch, faders, selection, focus); Broadcast Signal Red is reserved for the live recording indicator and timer.
 5. No servers, no cloud, no HTTP APIs, no telemetry — distro packages + GitHub Releases are the entire distribution.
 6. Ecosystem Orchestration: ScreenStudio Pro integrates with **Starship Control** (`Mother Ship / Starship Control`) via the shared `starship-plugin` SDK, auto-registering `$XDG_DATA_HOME/starship/plugins/ssp.json` and exposing its live GUI bridge at `$XDG_RUNTIME_DIR/starship/bridges/ssp.sock` for automated recording control and CET telemetry export.
 
@@ -17,13 +17,13 @@ This file is the first thing any AI assistant reads. It binds every session, eve
 
 Read the one that governs your change — lower-numbered wins every conflict:
 
-| Priority | File | Governs |
-|---|---|---|
-| 1 | **PRD.md** | Scope: MVP/V2/Later, non-goals, success metrics |
-| 2 | **DESIGN.md** | All visual law: tokens, components, layouts, accessibility |
-| 3 | **ARCHITECTURE.md** | Structure: stack, folder tree, data flow, state/error law |
-| 4 | **DATABASE.md** | SQLite schema, indexes, migrations |
-| 5 | **API.md** | The IPC contract: every command, event, error code |
+| Priority | File                | Governs                                                    |
+| -------- | ------------------- | ---------------------------------------------------------- |
+| 1        | **PRD.md**          | Scope: MVP/V2/Later, non-goals, success metrics            |
+| 2        | **DESIGN.md**       | All visual law: tokens, components, layouts, accessibility |
+| 3        | **ARCHITECTURE.md** | Structure: stack, folder tree, data flow, state/error law  |
+| 4        | **DATABASE.md**     | SQLite schema, indexes, migrations                         |
+| 5        | **API.md**          | The IPC contract: every command, event, error code         |
 
 Supporting context (not source of truth, read when relevant): `PRODUCT.md` (brand context), `docs/portal-support.md` (compositor quirks).
 
@@ -36,11 +36,11 @@ Also binding: `PRAGMA` note — behavior changes that alter any contract file mu
 1. **Follow the folder structure** in ARCHITECTURE.md §2 exactly. Logic goes where the tree says (`capture/`, `encode/`, `pipeline/`, `library/` on the Rust side; `components/<view>/` on the React side). A "tiny" business-logic file placed outside the tree is a wrong file.
 2. **Reuse existing components and systems first.** Before writing any UI control, check `components/ui/`, `components/linear/`, and DESIGN.md — a second button style or visual language is a defect. Before writing Rust logic, check whether a sibling module already has the trait or helper (e.g., `Encoder`, error variants).
 3. **Write small focused functions.** One purpose per function; Tauri command handlers stay thin (validate → delegate) per ARCHITECTURE §2 tree rules. No 300-line handlers, no god components.
-4. **Comment complex logic** — the *why*, never the *what*. Any non-obvious choice (event throttling rates, backpressure policy, remux ordering) cites its governing section (e.g., `// ARCHITECTURE §6: drop preview frames before encode frames`). Leave the codebase more readable than you found it.
+4. **Comment complex logic** — the _why_, never the _what_. Any non-obvious choice (event throttling rates, backpressure policy, remux ordering) cites its governing section (e.g., `// ARCHITECTURE §6: drop preview frames before encode frames`). Leave the codebase more readable than you found it.
 5. **Handle errors and loading states in every path you touch.** Every Rust failure returns a typed `CoreError`; every IPC error is the standard shape from API.md §1; every UI view renders empty/loading/error states (DESIGN §6.3, §5.5). Shipping a screen that can't fail gracefully is shipping it broken.
 6. **Keep the contracts type-complete:** when you change a payload, update `types/ipc.ts` and `lib/ipc.ts` together with `src-tauri/ipc/`; new error codes get added to API.md §1's list; SQL changes carry a numbered migration file (DATABASE §8).
 7. **Verify before you claim it works.** Run `cargo fmt --check && cargo clippy -D warnings && cargo test` in `src-tauri/`, run `npm run check:linear && npm run typecheck && npm run lint && npm test && npm run build` in repo root, and report real command output. Never announce success without evidence.
-8. **Design-law provenance:** Tailwind `@theme` carries the `/* DESIGN.md v6.1 */` comment; palette values live only in `src/styles/linear-theme.css` and `src/styles/app-accent.css` (plus `src/styles/recording-tokens.css` for the recording red), with the Tailwind bridge in `src/tailwind.css`. Components reference token names only. Raw UI colors outside token files, blur, translucent surfaces, non-token shadows, pills, green/teal hues, foreign-app primary accents, and any `echarts` import fail `npm run check:linear` (DESIGN §2/§5); fixed branding images and unreferenced starter SVGs are excluded from the app-source scan. The only alpha exceptions are scrim, chart-fade, and card-shadow tokens. No layout, typography, geometry, or behavior changes are permitted while the Linear UI is locked.
+8. **Design-law provenance:** Tailwind `@theme` carries the `/* DESIGN.md v7.5 */` comment; palette values live only in `src/styles/linear-theme.css` and `src/styles/app-accent.css` (plus `src/styles/recording-tokens.css` for the recording red), with the Tailwind bridge in `src/tailwind.css`. Components reference token names only. Raw UI colors outside token files, blur, translucent surfaces, non-token shadows, pills, green/teal hues, foreign-app primary accents, and any `echarts` import fail `npm run check:linear` (DESIGN §2/§5); fixed branding images and unreferenced starter SVGs are excluded from the app-source scan. The only alpha exceptions are scrim, chart-fade, and card-shadow tokens. Layout, typography, geometry, or behavior changes require an approved DESIGN revision (DESIGN §8 governance); v7.5 is the current locked law.
 
 ## 4. DO NOT — Hard limits
 
@@ -51,7 +51,7 @@ Also binding: `PRAGMA` note — behavior changes that alter any contract file mu
 5. **Do not hardcode secrets — there are none to hardcode.** No API keys, no tokens, no credentials; env vars are the documented list in ARCHITECTURE §5.3 only. Any discovered secret goes to the user immediately, never committed.
 6. **Do not invent colors, fonts, spacing, radii, shadows, or event rates outside DESIGN.md/ARCHITECTURE.md token sets.** "Just this once" teal is how every design system dies.
 7. **Do not cross the IPC with media:** video frames/bytes never flow through command payloads or events (API.md §6 standing flags). Previews are stills at the documented cadence only.
-8. **Do not implement V2 features early.** No scene compositor, no RTMP, no editor, no plugin API, no speculations. V2 seams already exist in the code where named (Encoder trait, composite stage, `kind` column); write nothing beyond those.
+8. **Do not implement V2 features early.** No scene compositor and no editor, ever in MVP. RTMP exists only as the approved single-destination, session-only broadcast (PRD M15, PLAN Phase 16) — no multi-destination/platform-director modes without a contract change. The only plugin surface is the approved `ssp-module` dynamic host (14.1); no other plugin API. Everything else stays V2/Later.
 9. **Do not ship raw backend error strings to the UI.** Human copy (DESIGN §7.9 pattern) is rendered; causes go to tracing logs only.
 10. **Do not skip accessibility.** Full states, real focus rings, keyboard reachability, reduced-motion compliance, `aria-label`s — per DESIGN §7, enforced per change.
 
@@ -79,6 +79,6 @@ Commits stay small, `ci.yml` stays green, and the contract files' version bumps 
 
 Examples: adding an HTTP endpoint (violates ARCHITECTURE/API), adding a purple accent (violates DESIGN), a scenes feature in MVP (violates PRD non-goals V-time), a schema tweak without DATABASE.md (violates DATABASE), a new dependency without approval (violates §4.2 of this file).
 
-Say: *"This conflicts with `<file> §<section>: <what>. The request needs either a contract change or a different approach — which do you want?"* Never silently reconcile by editing the code "just to match the user." The contracts were written deliberately; changing them is the user's call, made explicitly, in the contract file, before the code follows.
+Say: _"This conflicts with `<file> §<section>: <what>. The request needs either a contract change or a different approach — which do you want?"_ Never silently reconcile by editing the code "just to match the user." The contracts were written deliberately; changing them is the user's call, made explicitly, in the contract file, before the code follows.
 
 One narrow exception: if the user explicitly overrules and acknowledges both the conflict and its consequence in their own words, update the governing file first, then implement — the file is always updated in the same task as the code, never after, never not at all.
