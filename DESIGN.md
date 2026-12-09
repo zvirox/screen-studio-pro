@@ -1,6 +1,8 @@
 # DESIGN.md — ScreenStudio Pro Design System
 
-**Version:** 7.5 · **Date:** 2026-12-08 · **Status:** **FINAL & LOCKED**
+**Version:** 7.6 · **Date:** 2026-12-09 · **Status:** **FINAL & LOCKED**
+
+**v7.6 (featured-card revision, approved 2026-12-09):** Dashboard shortcuts become featured cards (explicit user overrule after reviewing the VoiceStudio card design): one categorical series hue per card placed warm/cool checkerboard, with fixed opaque colour-mix tints derived from §2 tokens for border, background, chip fill and graphic (no alpha literals, no gradients, no green/teal), and 16px card / 12px chip radii scoped to featured cards only. Palette values, the six-app shared token files, and flat-opaque law elsewhere are unchanged — tints are derived in-component and gated by `check:linear` (§5).
 
 **v7.5 (approved 2026-12-08):** The supplied workspace prototype and phased implementation plan govern navigation, studio composition, and utility pages. Live values come from the app. The existing theme tokens apply in both themes.
 
@@ -17,7 +19,7 @@
 
 ### Non-Negotiable Principles
 
-1. **Flat Opaque Surfaces:** All chrome, decks, cards, drawers, modals, popovers, and HUDs use opaque surface tokens separated by `1px` structural borders (`--border`, `--border-strong`). `backdrop-filter: blur(...)`, translucent surface fills, Tailwind `/opacity` modifiers on surfaces/text/borders, and glow effects are forbidden. Only the scrim, chart-fade, and card-shadow tokens listed in §2 may use alpha colors.
+1. **Flat Opaque Surfaces:** All chrome, decks, cards, drawers, modals, popovers, and HUDs use opaque surface tokens separated by `1px` structural borders (`--border`, `--border-strong`). `backdrop-filter: blur(...)`, translucent surface fills, Tailwind `/opacity` modifiers on surfaces/text/borders, and glow effects are forbidden. Only the scrim, chart-fade, and card-shadow tokens listed in §2 may use alpha colors. The sole derived-tint exception is the dashboard featured card (§4.2): opaque `color-mix(in srgb, var(--series-hue) N%, var(--bg-surface) | var(--bg-surface-2) | var(--border))` washes computed from §2 tokens only — no alpha literals, gradients, or translucent fills.
 2. **Dark Default, Light Parity:**
    - Dark mode uses the single card elevation token `--shadow-card`; no other shadows are permitted. Focus rings use crisp `outline: 2px solid var(--primary-text)`.
    - Light mode uses the same token for subtle hairline card elevation.
@@ -26,6 +28,7 @@
    - Cards & containers: `8px` (`rounded-md` / `--radius-md`)
    - Buttons, inputs, tabs, select menus, switches: `6px` (`rounded-sm` / `--radius-sm`)
    - Chips, tags, badges, progress bars, tooltips: `4px` (`rounded-xs` / `--radius-xs`)
+   - Featured dashboard cards only (§4.2): `16px` (`rounded-featured` / `--radius-featured`) cards and `12px` (`rounded-featured-chip` / `--radius-featured-chip`) icon chips. Every other card, container and chip keeps 8/6/4px.
    - Pill shapes (`rounded-full`) are forbidden everywhere except tiny circular status dots (`<= 10px`, marked `linear-exception: dot`) and the optional circular webcam PiP mask (`CameraPip`).
 5. **Recording-Only Burgundy / Signal Red Exception:**
    - Studio Burgundy (`--primary`) is the single interactive accent (primary button, switch, fader, selection, focus, links); `--blue` is a series/clip color only. The primary button uses the `--primary` / `--primary-fg` pair.
@@ -37,7 +40,7 @@
 
 Shared semantic color values live in `src/styles/linear-theme.css` (byte-identical across all six apps); the per-app primary accent (ScreenStudio Pro = **Studio Burgundy**) lives in `src/styles/app-accent.css`; the recording-only red lives in `src/styles/recording-tokens.css`. `src/tailwind.css` maps these tokens to Tailwind utilities and keeps non-color design tokens. Raw CSS colors are forbidden elsewhere in app source, enforced by `npm run check:linear`. The fixed brand image and unreferenced starter SVG assets are not theme sources and remain unchanged.
 
-**No green, no teal, no charts.** Green and teal are removed entirely; positive / healthy / online / done / up states use `--sky`. This app renders no dashboard charts (ECharts is removed): telemetry is stat cards, a status pill and a single encode-budget progress bar.
+**No green, no teal, no charts.** Green and teal are removed entirely; positive / healthy / online / done / up states use `--sky`. This app renders no dashboard charts (ECharts is removed): telemetry is stat cards, a status pill and a single encode-budget progress bar. The series hues (`--sky`/`--sky-text`, `--blue`, `--purple`, `--pink`, `--orange`, `--amber`, `--red-text`) additionally serve as the dashboard featured-card categorical hues (§4.2): one hue per card, warm/cool checkerboard placement, always via the §1.1 colour-mix exception — palette values themselves are unchanged.
 
 ### 2.1 Dark Mode (default) — shared palette
 
@@ -141,7 +144,7 @@ Both typefaces are self-hosted `.woff2` files in `src/fonts/` (SIL OFL 1.1; netw
 
 ### 4.2 Workspace shell
 
-The navigation rail is 194px wide and collapses to icons at 820px. Dashboard, Capture, Stream and Library form the upper group. Settings, Starship Control and System Health sit at the foot. Six dashboard shortcuts form two rows of three on desktop. Shortcuts prepare the workspace. Starting a session requires an explicit action.
+The navigation rail is 194px wide and collapses to icons at 820px. Dashboard, Capture, Stream and Library form the upper group. Settings, Starship Control and System Health sit at the foot. Six dashboard shortcuts form two rows of three on desktop. Shortcuts prepare the workspace. Starting a session requires an explicit action. Dashboard shortcuts are featured cards: uniform geometry (192px minimum height, 20px padding, 16px corners), a 44px icon chip (12px corners) top-left, a large faint line graphic (160×80px) top-right, label and sublabel bottom-left, and a small muted arrow bottom-right. Each card carries one categorical series hue (§2) placed warm/cool checkerboard so neighbouring cards contrast; border, background, chip fill and graphic are fixed opaque colour-mix tints of that hue (the §1.1 ladder: 38% border, 8% background, 24% chip fill, 46% graphic, mixed with `--border`/`--bg-surface`/`--bg-surface-2` as applicable), while the chip glyph uses the full hue. Featured styling applies to dashboard shortcut cards only — no other surface inherits the 16/12px radii or tinted washes.
 
 Capture and Stream share the 16:9 letterboxed stage, with independent audio channels underneath and source, preset and task controls alongside. On narrow screens these controls stack. Keep the primary action in the header. A recording belongs to the app across workspace changes.
 
@@ -154,4 +157,4 @@ Library displays up to 25 recordings per page in five desktop columns with small
 - **Motion:** `150ms ease-out` (`cubic-bezier(0, 0, 0.2, 1)`) everywhere; reduced to `0.01ms` via `@media (prefers-reduced-motion: reduce)` and `<MotionConfig reducedMotion="user">`.
 - **Focus:** `2px solid var(--primary-text)` outline with `2px` offset (`box-shadow` focus glows removed).
 - **Hit Targets:** Primary controls maintain `>= 36px` (`h-9` / `min-h-9`) touch/pointer targets; Primary Record CTA is `40px`/`48px`.
-- **Governance Gate (`npm run check:linear`):** Blur, Tailwind opacity modifiers, palette utility classes, retired palette values, non-token shadows, macOS CSD dots, disallowed pills, or raw colors outside the two palette files fail CI. Alpha functions are allowed only on `--scrim`, `--chart-fade-up`, `--chart-fade-down`, and `--shadow-card`; the HUD window backing stays natively transparent while its visible bar remains opaque.
+- **Governance Gate (`npm run check:linear`):** Blur, Tailwind opacity modifiers, palette utility classes, retired palette values, non-token shadows, macOS CSD dots, disallowed pills, or raw colors outside the two palette files fail CI. Alpha functions are allowed only on `--scrim`, `--chart-fade-up`, `--chart-fade-down`, and `--shadow-card`; the single derived-tint exception is the gated featured-card colour-mix token mixes (§1.1/§4.2) — unapproved colour-mix derivations fail CI; the HUD window backing stays natively transparent while its visible bar remains opaque.

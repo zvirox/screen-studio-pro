@@ -15,7 +15,20 @@ export interface StatCardProps {
   iconBgColor?: string;
   iconColor?: string;
   className?: string;
+  /** ALP-style metric anatomy (DESIGN v7.5): 0–100 fill bar under the
+      value. Tone uses existing meter tokens only (sky/amber/red/primary). */
+  bar?: number | null;
+  barTone?: "sky" | "amber" | "red" | "primary";
+  /** One-line muted context under the bar (e.g. "3.9 / 11.4 GiB"). */
+  sublabel?: string;
 }
+
+const BAR_TONES: Record<string, string> = {
+  sky: "bg-[var(--sky)]",
+  amber: "bg-[var(--amber)]",
+  red: "bg-[var(--red)]",
+  primary: "bg-[var(--primary)]",
+};
 
 export const StatCard: React.FC<StatCardProps> = ({
   title,
@@ -26,6 +39,9 @@ export const StatCard: React.FC<StatCardProps> = ({
   iconBgColor = "bg-[var(--primary-tint)]",
   iconColor = "text-[var(--primary-text)]",
   className = "",
+  bar,
+  barTone = "sky",
+  sublabel,
 }) => {
   return (
     <LinearCard level={1} className={`p-5 flex flex-col justify-between ${className}`}>
@@ -55,6 +71,28 @@ export const StatCard: React.FC<StatCardProps> = ({
         )}
       </div>
 
+      {/* Metric bar + sublabel (ALP-style card anatomy, additive) */}
+      {bar != null && (
+        <div
+          className="mt-3 h-1 w-full overflow-hidden rounded-xs bg-[var(--bg-track)]"
+          role="meter"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(Math.max(0, Math.min(100, bar)))}
+          aria-label={`${title} level`}
+        >
+          <div
+            className={`h-full ${BAR_TONES[barTone]}`}
+            style={{ width: `${Math.max(0, Math.min(100, bar))}%` }}
+          />
+        </div>
+      )}
+      {sublabel && (
+        <span className="mt-1.5 block truncate text-label text-[var(--text-muted)]">
+          {sublabel}
+        </span>
+      )}
+
       {/* Bottom row: Opaque Delta Badge + Comparison */}
       {delta && (
         <div className="mt-4 flex items-center gap-2">
@@ -73,9 +111,7 @@ export const StatCard: React.FC<StatCardProps> = ({
             {delta.value}
           </span>
           {delta.comparison && (
-            <span className="text-xs text-[var(--text-muted)] truncate">
-              {delta.comparison}
-            </span>
+            <span className="text-xs text-[var(--text-muted)] truncate">{delta.comparison}</span>
           )}
         </div>
       )}

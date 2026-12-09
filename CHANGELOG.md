@@ -4,6 +4,16 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.10] - 2026-12-09
+
+### Fixed
+
+- **CI audit job green (2026-12-09):** `serde_json` 1.0.154 → 1.0.157 (clears RUSTSEC-2026-0649/0650/0659) and the Cargo audit job gains `checks: write` so audit-check can create its check run. Beta.9 shipped with this job red; beta.10 closes it.
+
+### Added
+
+- **ALP-style dashboard + System Health cards (2026-12-09):** Dashboard shortcuts now use the Audio Labs Pro card anatomy (tinted icon chip, corner line graphic, label/sublabel, arrow) on SSP tokens; System Health gains ALP-style metric cards (CPU/RAM/disk/GPU/temp/encoder with icon chips, value bars and sublabels), a Normal/Attention status pill, and a live 1 Hz CPU+memory telemetry chart with history — all fed by the existing `system_health` samples, no fabricated data. `StatCard` gained additive optional `bar`/`barTone`/`sublabel` slots. Dashboard cards are DESIGN v7.6 featured cards (one categorical hue per card, warm/cool checkerboard; fixed opaque colour-mix tint ladder for border/background/chip/graphic, 16px/12px featured radii, 44px chips, 160x80 faint graphics).
+
 ## [0.1.0-beta.9] - 2026-12-09
 
 ### Fixed

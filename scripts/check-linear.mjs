@@ -33,7 +33,8 @@ const files = [
 ];
 const violations = [];
 
-const BLUR_REGEX = /(?:-webkit-)?backdrop-filter\s*:[^;]*blur\(|backdrop-blur|filter\s*:[^;]*blur\(/i;
+const BLUR_REGEX =
+  /(?:-webkit-)?backdrop-filter\s*:[^;]*blur\(|backdrop-blur|filter\s*:[^;]*blur\(/i;
 const COLOR_FUNCTION_REGEX = /\b(?:rgba?|hsla?)\s*\(/i;
 const ALPHA_TOKEN_REGEX = /^\s*--(?:scrim|chart-fade-up|chart-fade-down|shadow-card)\s*:/;
 const TW_OPACITY_REGEX =
@@ -53,14 +54,43 @@ const RETIRED_COLOR_REGEX =
   /#(?:050505|059669|08080A|0891B2|09090B|0ACC8A|0D9488|0F1115|10B981|111213|121215|15803D|17171C|1A1B1E|1A9942|1B2531|1C261E|1F2125|1FB5A5|202026|202128|22C55E|23232A|2C2E33|33333D|3355FF|3483FF|38B6F0|38C84F|5A5B62|6B7280|71717A|7C3AED|7C5CE6|831843|8A8B91|8E8E93|9CA3AF|A1A1AA|A855F7|C8C8D0|DBEAFE|DCFCE7|E2E2E7|E8E8EC|EAB308|EAF0FF|EC4899|F2F2F4|F43F5E|F4F4F5|F4F5F7|F59E0B|F5F5F6|F7F7F8)\b/gi;
 const FOREIGN_PRIMARY_REGEX =
   /#(?:06B6D4|0C667F|0E7490|193236|1F273C|2157CF|22D3EE|24BFD9|2C213C|2E5DE0|331D36|3B281B|6023BF|6B9BFF|7A36E0|8B3DFF|8F199A|A21CAF|A921BA|AB390B|B28CFF|C026D3|C2410C|E879F9|EEF5F7|F0F4FE|F5F0FC|F8EFF9|F97316|FA8432|FB923C|FBF2EE)\b/gi;
-const NO_CHARTS_REGEX = /(?:from\s+["']echarts["']|require\(\s*["']echarts["']\s*\)|echarts-linear-theme)/i;
+const NO_CHARTS_REGEX =
+  /(?:from\s+["']echarts["']|require\(\s*["']echarts["']\s*\)|echarts-linear-theme)/i;
+// DESIGN v7.6 featured-card exception: colour-mix token derivations are
+// allowed only in the dashboard featured cards, mixing an approved series
+// hue with an approved neutral partner at a ladder percentage (§1.1 ladder).
+const FEATURED_MIX_FILE = "src/components/chrome/Dashboard.tsx";
+const APPROVED_MIX_HUES = new Set([
+  "--sky",
+  "--sky-text",
+  "--blue",
+  "--purple",
+  "--pink",
+  "--orange",
+  "--amber",
+  "--red",
+  "--red-text",
+  "--primary",
+  "--primary-text",
+]);
+const APPROVED_MIX_PARTNERS = new Set(["--bg-surface", "--bg-surface-2", "--border"]);
+const APPROVED_MIX_PERCENTS = new Set([8, 24, 38, 46]);
+const COLOR_MIX_CALL_REGEX = /color-mix\(.*?\)\)/g;
+const COLOR_MIX_INTERPOLATED_REGEX =
+  /^color-mix\(in srgb, var\(\$\{[^}]+\}\) (\d{1,3})%, var\((--[\w-]+)\)\)$/;
+const COLOR_MIX_LITERAL_REGEX =
+  /^color-mix\(in srgb, var\((--[\w-]+)\) (\d{1,3})%, var\((--[\w-]+)\)\)$/;
+const FEATURED_HUE_REGEX = /hue: "(--[\w-]+)"/g;
 const PALETTE_FILES = new Set([
   "src/styles/linear-theme.css",
   "src/styles/app-accent.css",
   "src/styles/recording-tokens.css",
 ]);
 const PINNED_TOKENS = new Map([
-  ["src/styles/linear-theme.css", "90d28b21ec7d9964400bddfed725802585a51499a9f37ea4d3a4899dd3da4695"],
+  [
+    "src/styles/linear-theme.css",
+    "90d28b21ec7d9964400bddfed725802585a51499a9f37ea4d3a4899dd3da4695",
+  ],
   ["src/styles/app-accent.css", "93c397ac30645e1f62dc8b5bf37af9c6ca5fba38cd8f3552d1217988e61f6ecf"],
 ]);
 
@@ -83,10 +113,21 @@ function hexToHue(hex) {
 
 // Token sync: palette files must match their pinned sha256.
 for (const [rel, expected] of PINNED_TOKENS) {
-  const digest = createHash("sha256").update(readFileSync(join(APP_ROOT, rel), "utf8")).digest("hex");
+  const digest = createHash("sha256")
+    .update(readFileSync(join(APP_ROOT, rel), "utf8"))
+    .digest("hex");
   if (digest !== expected) {
     violations.push(`${rel} sha256 ${digest} != pinned ${expected} (token file drifted)`);
   }
+}
+
+// DESIGN v7.6: featured cards must carry exactly six distinct approved hues.
+const featuredContent = readFileSync(join(APP_ROOT, FEATURED_MIX_FILE), "utf8");
+const featuredHues = [...featuredContent.matchAll(FEATURED_HUE_REGEX)].map((m) => m[1]);
+if (new Set(featuredHues).size !== 6 || featuredHues.some((h) => !APPROVED_MIX_HUES.has(h))) {
+  violations.push(
+    `${FEATURED_MIX_FILE} featured cards must define exactly six distinct approved hues (found ${[...new Set(featuredHues)].join(", ") || "none"})`,
+  );
 }
 
 for (const file of files) {
@@ -109,7 +150,9 @@ for (const file of files) {
     }
 
     if (COLOR_FUNCTION_REGEX.test(line) && !(isLinearTheme && ALPHA_TOKEN_REGEX.test(line))) {
-      violations.push(`${rel}:${lineNo} color functions are restricted to approved theme alpha tokens`);
+      violations.push(
+        `${rel}:${lineNo} color functions are restricted to approved theme alpha tokens`,
+      );
     }
 
     const opacityMatches = isTestFile ? null : line.match(TW_OPACITY_REGEX);
@@ -134,16 +177,22 @@ for (const file of files) {
 
     const colorClassMatches = line.match(TW_COLOR_CLASS_REGEX);
     if (colorClassMatches) {
-      violations.push(`${rel}:${lineNo} Tailwind palette color class (${colorClassMatches.join(", ")})`);
+      violations.push(
+        `${rel}:${lineNo} Tailwind palette color class (${colorClassMatches.join(", ")})`,
+      );
     }
 
     const greenClassMatches = isTestFile ? null : line.match(GREEN_CLASS_REGEX);
     if (greenClassMatches) {
-      violations.push(`${rel}:${lineNo} forbidden green/teal/lime class (${greenClassMatches.join(", ")})`);
+      violations.push(
+        `${rel}:${lineNo} forbidden green/teal/lime class (${greenClassMatches.join(", ")})`,
+      );
     }
 
     if (!isTestFile && NO_CHARTS_REGEX.test(line)) {
-      violations.push(`${rel}:${lineNo} charts are removed from this app (echarts / echarts-linear-theme)`);
+      violations.push(
+        `${rel}:${lineNo} charts are removed from this app (echarts / echarts-linear-theme)`,
+      );
     }
 
     const foreignMatches = line.match(FOREIGN_PRIMARY_REGEX);
@@ -159,6 +208,28 @@ for (const file of files) {
       violations.push(
         `${rel}:${lineNo} forbidden rounded-full pill (use 4px/6px/8px rounding or mark status dot)`,
       );
+    }
+
+    const mixMatches = isTestFile ? null : line.match(COLOR_MIX_CALL_REGEX);
+    if (mixMatches) {
+      for (const mix of mixMatches) {
+        const interpolated = mix.match(COLOR_MIX_INTERPOLATED_REGEX);
+        const literal = mix.match(COLOR_MIX_LITERAL_REGEX);
+        const pct = Number(interpolated?.[1] ?? literal?.[2]);
+        const partner = interpolated?.[2] ?? literal?.[3];
+        const hue = literal?.[1];
+        if (
+          rel !== FEATURED_MIX_FILE ||
+          (!interpolated && !literal) ||
+          !APPROVED_MIX_PERCENTS.has(pct) ||
+          !APPROVED_MIX_PARTNERS.has(partner) ||
+          (hue && !APPROVED_MIX_HUES.has(hue))
+        ) {
+          violations.push(
+            `${rel}:${lineNo} unapproved colour-mix derivation (DESIGN v7.6 featured cards only: ladder %, approved hue/partner)`,
+          );
+        }
+      }
     }
 
     const retiredMatches = line.match(RETIRED_COLOR_REGEX);
@@ -181,7 +252,9 @@ for (const file of files) {
           if (hex.length !== 7) continue;
           const hue = hexToHue(hex);
           if (hue >= 75 && hue <= 170) {
-            violations.push(`${rel}:${lineNo} forbidden green/teal hue ${hex} (${hue.toFixed(0)}°)`);
+            violations.push(
+              `${rel}:${lineNo} forbidden green/teal hue ${hex} (${hue.toFixed(0)}°)`,
+            );
           }
         }
       }
