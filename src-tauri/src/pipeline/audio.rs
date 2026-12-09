@@ -390,12 +390,14 @@ pub const MIX_WINDOW_SAMPLES: usize = 960;
 /// 0 dBFS even when the fold clips.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeterReading {
+    pub envelope: [[f32; 2]; 16],
     pub rms: f32,
     pub peak: f32,
 }
 
 impl MeterReading {
     pub const SILENT: Self = Self {
+        envelope: [[0.0; 2]; 16],
         rms: 0.0,
         peak: 0.0,
     };
@@ -426,14 +428,19 @@ fn measure_post_gain(gain: f32, samples: &[f32]) -> MeterReading {
     // 1e-5 range — far under anything a 4px bar can render.
     let mut sum_squares = 0.0f32;
     let mut peak = 0.0f32;
-    for &sample in samples {
+    let mut envelope = [[0.0f32; 2]; 16];
+    for (index, &sample) in samples.iter().enumerate() {
         let amplified = (sample * gain).clamp(-1.0, 1.0);
+        let bin = &mut envelope[index * 16 / samples.len()];
+        bin[0] = bin[0].min(amplified);
+        bin[1] = bin[1].max(amplified);
         sum_squares += amplified * amplified;
         peak = peak.max(amplified.abs());
     }
     MeterReading {
         rms: (sum_squares / samples.len() as f32).sqrt().min(1.0),
         peak: peak.min(1.0),
+        envelope,
     }
 }
 
@@ -741,7 +748,8 @@ mod mix_tests {
             mix.meters,
             vec![MeterReading {
                 rms: 0.5,
-                peak: 0.5
+                peak: 0.5,
+                envelope: measure_post_gain(1.0, &[0.5; 8]).envelope,
             }]
         );
 
@@ -752,7 +760,8 @@ mod mix_tests {
             mix.meters,
             vec![MeterReading {
                 rms: 0.25,
-                peak: 0.25
+                peak: 0.25,
+                envelope: measure_post_gain(1.0, &[0.25; 8]).envelope,
             }]
         );
     }
@@ -787,11 +796,13 @@ mod mix_tests {
             vec![
                 MeterReading {
                     rms: 0.1,
-                    peak: 0.1
+                    peak: 0.1,
+                    envelope: measure_post_gain(1.0, &[0.1; 8]).envelope,
                 },
                 MeterReading {
                     rms: 0.8,
-                    peak: 0.8
+                    peak: 0.8,
+                    envelope: measure_post_gain(1.0, &[0.8; 8]).envelope,
                 },
             ]
         );

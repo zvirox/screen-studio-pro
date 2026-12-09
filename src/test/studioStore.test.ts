@@ -344,7 +344,7 @@ describe("Studio Store Integration: 7 UI v3 Features (Tier 1 & Tier 2)", () => {
         truePeak: 0,
         dropClass: "none" as const,
         dropRatio: 0,
-        encodeLatencyUs: 0,
+        encodeLatencyUs: 0, rssBytes: null,
       };
       useSspStore.getState().onStats(statsEvt);
 

@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { Switch } from "../ui/switch";
 import { useSspStore } from "../../lib/store";
 
@@ -33,7 +34,14 @@ export default function FilesPane() {
           />
           <button
             type="button"
-            onClick={() => {}}
+            onClick={async () => {
+              try {
+                const dir = await open({directory:true,multiple:false});
+                if (dir) await setFilesSettings({dir});
+              } catch {
+                useSspStore.getState().showError({kind:"ipc",code:"dialog.unavailable",retryable:true,userMessage:"The folder picker could not open.",details:null});
+              }
+            }}
             className="h-10 rounded-sm border border-subtle bg-solid px-4 text-body-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
             Browse…

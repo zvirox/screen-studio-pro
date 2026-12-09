@@ -1,4 +1,4 @@
-/* Contract mirror of API.md v1.11.0 — the webview half of ARCHITECTURE §2's
+/* Contract mirror of API.md v1.13.0 — the webview half of ARCHITECTURE §2's
    `types/ipc.ts` ↔ `src-tauri/ipc/` pairing (TESTING §1 P1: #1 breakage risk).
    JSON-projection law (API §5.2): Rust truth is a superset — consumers must
    tolerate unknown/additional fields; this file pins the webview's subset.
@@ -6,7 +6,7 @@
 
    `ipcContract` pins the whole contract (API §5.1); the Rust twin is
    `ipc/commands.rs::IPC_CONTRACT_VERSION`. Bump both, and API.md, together. */
-export const IPC_CONTRACT_VERSION = "1.11.0";
+export const IPC_CONTRACT_VERSION = "1.13.0";
 
 /* ---------- §1 Standard Error Format ---------- */
 
@@ -333,6 +333,7 @@ export interface RecordingTickEvt {
 }
 
 export interface MeterChannel {
+  envelope?: [number, number][];
   rms: number;
   peak: number;
 }
@@ -357,6 +358,8 @@ export interface RecordingStatsEvt {
   dropRatio: number;
   /** 12.2: mean encode-stage latency over the window (µs). */
   encodeLatencyUs: number;
+  /** v1.12.0: process resident set at emit time (bytes), null when unavailable. */
+  rssBytes: number | null;
 }
 
 export interface Chapter {
@@ -582,3 +585,25 @@ export interface CameraOpenReply {
 /** `cmd://camera_preview` 200 reply — the same §2.1 still shape as
     `source_preview`, served from the camera's own stills mailbox. */
 export type CameraPreviewReply = SourcePreviewStill;
+
+export interface HostHealth {
+  at: number;
+  cpu: [number, number] | null;
+  ramUsed: number | null;
+  ramTotal: number | null;
+  path: string;
+  disk: [number, number] | null;
+  temperatures: { name: string; value: number }[];
+  gpus: { name: string; value: number }[];
+}
+export interface CompanionHistory {
+  listening: boolean;
+  tasks: { id: number; tool: string; received: number; status: string; result: string }[];
+}
+
+export interface BroadcastStatus {
+  phase: "idle" | "connecting" | "live" | "reconnecting" | "stopping" | "failed";
+  elapsedMs: number;
+  bitrateKbps: number | null;
+  droppedFrames: number | null;
+}

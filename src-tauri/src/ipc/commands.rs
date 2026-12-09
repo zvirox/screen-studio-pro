@@ -19,7 +19,7 @@ API.md §2 minus the prefix. */
 
 /// The pinned IPC contract version — API §5.1: versioned as a whole; the
 /// webview carries the same constant in `types/ipc.ts` and gates boot on it.
-pub const IPC_CONTRACT_VERSION: &str = "1.11.0";
+pub const IPC_CONTRACT_VERSION: &str = "1.13.0";
 
 /// `cmd://ipc_hello` — minimal handshake returning the contract version.
 #[derive(Debug, Clone, Serialize)]
@@ -1345,4 +1345,32 @@ mod tests {
             "lost source serves no stale stills"
         );
     }
+}
+
+#[tauri::command]
+pub async fn system_health(
+    settings: State<'_, std::sync::Mutex<crate::settings::SettingsStore>>,
+) -> Result<Value, IpcError> {
+    let dir = settings
+        .lock()
+        .map_err(|_| CoreError::ipc("ipc.bad_state", true, "Settings are unavailable."))?
+        .get()
+        .files
+        .dir
+        .clone();
+    let path = if dir.is_empty() {
+        crate::util::paths::videos_dir()
+    } else {
+        std::path::PathBuf::from(dir)
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::util::health::sample(&path))
+        .await
+        .map_err(|_| {
+            CoreError::ipc(
+                "ipc.bad_state",
+                true,
+                "System measurements are unavailable.",
+            )
+            .into()
+        })
 }

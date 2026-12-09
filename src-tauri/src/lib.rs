@@ -1,4 +1,6 @@
 mod app_state;
+#[cfg(feature = "encode")]
+mod broadcast;
 mod capture;
 #[cfg(feature = "encode")]
 mod encode;
@@ -100,6 +102,7 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(setup);
 
     // The recording commands need the encode feature (ffmpeg dev libs,
@@ -117,8 +120,13 @@ pub fn run() {
         ipc::commands::ipc_hello,
         ipc::commands::window_hide,
         ipc::commands::system_capabilities,
+        ipc::commands::system_health,
+        starship_bridge::companion_history,
         ipc::commands::autoconfig_recommend,
         ipc::commands::replay_save,
+        broadcast::stream_start,
+        broadcast::stream_stop,
+        broadcast::stream_status,
         ipc::commands::settings_get,
         ipc::commands::settings_set,
         ipc::commands::modules_list,
@@ -153,6 +161,8 @@ pub fn run() {
         ipc::commands::ipc_hello,
         ipc::commands::window_hide,
         ipc::commands::system_capabilities,
+        ipc::commands::system_health,
+        starship_bridge::companion_history,
         ipc::commands::autoconfig_recommend,
         ipc::commands::settings_get,
         ipc::commands::settings_set,
@@ -193,6 +203,8 @@ pub fn run() {
 /// The `.setup` body — app-managed singletons (ARCHITECTURE §4.1).
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(app_state::AppState::default());
+    #[cfg(feature = "encode")]
+    app.manage(broadcast::Publisher::default());
     // ARCHITECTURE §4.1: settings cached in Rust at boot. A corrupt
     // or unwritable TOML must not kill the boot — fall back to
     // in-memory defaults; the Settings UI (M10) surfaces recovery.

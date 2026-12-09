@@ -153,12 +153,75 @@ fn required_id(params: &Value, app: &tauri::AppHandle) -> Result<String, CoreErr
         .ok_or_else(|| CoreError::ipc("ipc.bad_state", false, "No recording is running."))
 }
 
+#[derive(Clone, serde::Serialize)]
+struct Task {
+    id: u64,
+    tool: String,
+    received: u64,
+    status: &'static str,
+    result: String,
+}
+static TASKS: Mutex<std::collections::VecDeque<Task>> =
+    Mutex::new(std::collections::VecDeque::new());
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[tauri::command]
+pub fn companion_history(app: tauri::AppHandle) -> Value {
+    let tasks = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+    json!({"listening":app.try_state::<BridgeHandle>().is_some(),"tasks":*tasks})
+}
+
 /// The ONE external tool dispatcher (API §7/§8). Both the UDS bridge and
 /// the optional loopback WS surface call it, so neither can diverge from
 /// the tray/IPC lifecycle. Async so WS clients never `block_on` inside a
 /// Tokio task; the synchronous UDS closures wrap it in `block_on`.
 #[cfg_attr(not(feature = "encode"), allow(unused_variables))]
 pub async fn invoke_tool(
+    name: &str,
+    params: &Value,
+    app: &tauri::AppHandle,
+) -> Result<Value, CoreError> {
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let received = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    {
+        let mut tasks = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+        tasks.push_front(Task {
+            id,
+            tool: name.chars().take(96).collect(),
+            received,
+            status: "running",
+            result: String::new(),
+        });
+        tasks.truncate(100);
+    }
+    let _ = tauri::Emitter::emit(app, "companion-history-changed", id);
+    let result = dispatch_tool(name, params, app).await;
+    if let Some(task) = TASKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter_mut()
+        .find(|t| t.id == id)
+    {
+        match &result {
+            Ok(_) => {
+                task.status = "completed";
+                task.result = "Command completed".into();
+            }
+            Err(e) => {
+                task.status = "failed";
+                task.result = e.code().into();
+            }
+        }
+    }
+    let _ = tauri::Emitter::emit(app, "companion-history-changed", id);
+    result
+}
+
+#[cfg_attr(not(feature = "encode"), allow(unused_variables))]
+async fn dispatch_tool(
     name: &str,
     params: &Value,
     app: &tauri::AppHandle,

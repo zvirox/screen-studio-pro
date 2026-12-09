@@ -38,7 +38,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   const [theme, setTheme] = useState<"dark" | "light">(readDocumentTheme);
 
   useEffect(() => {
-    setTheme(readDocumentTheme());
+    const sync = () => setTheme(readDocumentTheme());
+    window.addEventListener("theme-changed", sync);
+    return () => window.removeEventListener("theme-changed", sync);
   }, []);
 
   const handleToggle = () => {
@@ -161,7 +163,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       role="region"
       aria-label="Window Title Bar"
       data-tauri-drag-region
-      className={`h-10 w-full select-none bg-[var(--bg-app)] border-b border-[var(--border)] flex items-center justify-between px-3 text-[var(--text)] shrink-0 z-50 ${className}`}
+      className={`h-[46px] w-full select-none bg-[var(--bg-app)] border-b border-[var(--border)] flex items-center justify-between px-3 text-[var(--text)] shrink-0 z-50 ${className}`}
     >
       {/* Left branding */}
       <div data-tauri-drag-region className="flex items-center gap-2 shrink-0">

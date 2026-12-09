@@ -8,6 +8,9 @@ import {
   type CameraOpenReply,
   type CameraPreviewReply,
   type Capabilities,
+  type HostHealth,
+  type BroadcastStatus,
+  type CompanionHistory,
   type Chapter,
   type Hello,
   type IpcError,
@@ -282,3 +285,10 @@ export function sourceRegionClear(sourceId: string): Promise<{ ok: boolean }> {
 export function isContractMatch(actual: string): boolean {
   return actual === IPC_CONTRACT_VERSION;
 }
+
+export const systemHealth = () => call<HostHealth>("system_health");
+export const companionHistory = () => call<CompanionHistory>("companion_history");
+export const streamStatus = () => call<BroadcastStatus>("stream_status");
+export const streamStop = () => call<void>("stream_stop");
+export const streamStart = (endpoint: string, key: string, preset: string, kbps: number) =>
+  call<void>("stream_start", { endpoint, key, preset, kbps });

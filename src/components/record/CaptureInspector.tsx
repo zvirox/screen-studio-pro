@@ -237,7 +237,7 @@ export default function CaptureInspector() {
   return (
     <aside
       aria-label="Capture Inspector"
-      className="studio-deck flex w-full min-w-0 shrink-0 flex-col gap-5 rounded-md p-4 min-[1120px]:w-[300px]"
+      className="studio-deck flex w-full min-w-0 shrink-0 flex-col gap-4 rounded-md p-3 min-[1120px]:w-[300px]"
     >
       {/* Title */}
       <div className="flex items-center justify-between border-b border-subtle pb-3">

@@ -79,6 +79,10 @@ export default function CapturePane() {
           ))}
         </select>
       </div>
+      <fieldset className="mt-6 space-y-2"><legend className="text-label">Additional outputs · next recording</legend>
+        {([["replayEnabled","Instant replay"],["dualOutput","Vertical output"]] as const).map(([key,label])=>
+          <label key={key} className="flex items-center justify-between"><span>{label}</span><input type="checkbox" checked={capture?.[key]??false} onChange={event=>void setCaptureSettings({[key]:event.target.checked})}/></label>)}
+      </fieldset>
     </section>
   );
 }

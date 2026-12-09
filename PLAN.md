@@ -376,9 +376,9 @@ optional — measured band levels are the agreed accept signal.
 - **Distribution:** General Availability exclusively via GitHub Releases shipping `.deb`, `.rpm`, and `.pkg.tar.zst` native packages (`nfpm`) + `SHA256SUMS` (+ `.sig`). Flathub, Flatpak, AppImage, tarballs, and AUR are permanently retired.
 - **Quality Gates:** 100% green CI test suites (Rust + Frontend), zero known crash bugs, full accessibility (WCAG 2.2 AA conformance), complete documentation, and fresh high-resolution video/screenshot showcases.
 
-## Current status & remaining work register (2026-12-08; refreshed after `v0.1.0-beta.7`)
+## Current status & remaining work register (2026-12-08; refreshed after `v0.1.0-beta.7` + DESIGN v7.0 shell)
 
-**Baseline:** `v0.1.0-beta.7` plus the locked Linear UI v6.2 (`DESIGN.md` v6.2; v6.1 was the prior locked palette, v6.2 adds the 14.1 Modules settings section with no palette/geometry change). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
+**Baseline:** `v0.1.0-beta.7` plus the locked Linear UI v7.0 (`DESIGN.md` v7.0; v6.2 added the 14.1 Modules settings section, v7.0 replaces the top-NavBar tri-panel geometry with the approved sidebar shell — palette/token law unchanged). Phases 0–9 core recording, library, settings, HUD, PiP, Starship bridge, container safety and nfpm packaging are complete; beta phases 11–14.1 have landed code with the live gates listed below. The UI is final and locked. This register consolidates the open work already described in the phase sections below; it does not change scope.
 
 **Governing rule:** every item starts only after its governing contract files (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`) are updated in the same task and the user green-lights that task. No UI style redesign is permitted while the locked `DESIGN.md` v6.2 is in force. No new dependency is added without AGENTS §4.2 approval.
 
@@ -416,6 +416,8 @@ optional — measured band levels are the agreed accept signal.
 | 16 | Locked nfpm release matrix | 15.1 | `.deb`, `.rpm`, `.pkg.tar.zst`, `SHA256SUMS`/`.sig` pass clean-container install/uninstall + `ldd` + `--version` on Ubuntu 24.04+, Fedora, Arch | Open; per-distro native builds + `ldd` smoke checks wired, live CI tag run + GPG signing pending |
 | 17 | Documentation, localization, showcase | 15.2 | User/FFI docs, per-compositor matrix, fresh high-res assets | Open |
 | 18 | WCAG 2.2 AA and accessibility proof | 15 / §7 | Screen-reader and HUD-webview focus smoke pass | Open |
+
+**UI redesign v7 (approved 2026-12-08, in implementation):** collapsible sidebar shell (workspaces + menu deep-links, persisted collapse in `localStorage`), dashboard center (preview + region numeric inputs, mixer deck below with vertical LED meters + mix-bus bridge), right stats rail (FPS/bitrate sparklines, drops, latency, loudness, RSS via API 1.12.0), two-column short-row settings at ≥1100px, compact <1120px stacking. CPU%/A/V-drift stats fields deferred (no fabricated values).
 
 ### Residual human/live gates
 

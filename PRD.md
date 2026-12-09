@@ -1,6 +1,6 @@
 # PRD — ScreenStudio Pro
 
-**Status:** Beta v0.1 (`0.1.0-beta.7` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-08
+**Status:** Beta v0.1 (`0.1.0-beta.8` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-08
 
 ---
 
@@ -39,7 +39,7 @@ Runs KDE Plasma or GNOME Wayland, records occasional demos, bug reports, confere
 
 ### Tertiary: "The Streamer"
 
-Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, but streams run fully on hardware encoders with many scenes/overlays. Not the MVP's job to convert them — they arrive in V2/Later when streaming and composability land.
+Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, but streams run fully on hardware encoders with many scenes/overlays. Not the MVP's job to convert them — they arrive in V2/Later when multi-scene composition lands.
 
 ---
 
@@ -48,20 +48,21 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 ### Goals
 
 - **G1.** Shippable recording MVP: monitor / window / region capture, mic + desktop audio, software x264 baseline and hardware-accelerated VAAPI/NVENC path — on Wayland, through portals.
-- **G2.** A crisp, readable **Linear-Style flat matte UI** (`DESIGN.md v6.0`, locked): opaque solid panels, 1px hairline borders, 150ms ease-out motion, full dark/light parity — built on Tauri 2 + React 19.
+- **G2.** A crisp, readable **Linear-Style flat matte UI** (`DESIGN.md v7.5`, approved): opaque solid panels, 1px hairline borders, 150ms ease-out motion, full dark/light parity — built on Tauri 2 + React 19.
 - **G3.** Time-to-first-recording under 60 seconds from install, with zero manual portal/permission ceremony beyond the OS prompt.
 - **G4.** Recording core is pure Rust: PipeWire capture, VAAPI/NVENC when implemented/available, x264 active fallback.
 - **G5.** Ship exclusively uniform native Linux packages built via `nfpm`: `.deb`, `.rpm`, and `.pkg.tar.zst` plus `SHA256SUMS` (+ `.sig`) via GitHub Releases. AppImage, Flatpak, tarballs, and AUR are permanently retired.
-- **G6.** Architecture leaves clean seams for V2 streaming (RTMP), scene compositor (dnd-kit canvas), and replay buffer.
+- **G6.** Architecture leaves clean seams for the scene compositor (dnd-kit canvas), and replay buffer.
+
+- **Broadcasting (v7.5 release).** Publish one user-started RTMP/RTMPS broadcast from the chosen portal source with configured audio. Recording and broadcasting are mutually exclusive. Keys are session-only. Enable provider presets after receiver verification.
 
 ### Non-Goals (MVP)
 
 - **N1.** No OBS-style scene/source compositor. (V2+)
-- **N2.** No RTMP/live streaming. (V2)
 - **N3.** No Windows/macOS support. Linux only, Wayland-first (with X11 portal support).
 - **N4.** No built-in video editor beyond a trim-crop at export.
 - **N5.** No plugin/extension ecosystem, no scripting (Lua/JS).
-- **N6.** No cloud accounts, telemetry-vendoring, or SaaS of any kind. The opt-in **loopback-only** companion control socket (Phase 14.2) is local automation on the same machine, not a network service; no WAN listener, upload or outbound endpoint is shipped.
+- **N6.** No cloud accounts or telemetry services. The local companion socket stays loopback-only. The explicit broadcast action may connect to the destination the user configures.
 - **N7.** No claiming frame-for-frame color-grading parity with pro tools — colorists stay on OBS/ffmpeg.
 
 ### Anti-Goals (would be failure even if implemented)
@@ -92,12 +93,12 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 | M12 | Quick-record hotkey             | Via xdg-desktop-portal GlobalShortcuts where available; tray icon fallback                                                        |
 | M13 | Recording indicator             | if compositor exposes the Wayland screenshot/screen-recording indicator, stay consistent with it; never MIMIC system UI otherwise |
 | M14 | Library/recent recordings panel | Thumbnail grid of past recordings with basic file metadata, open-in-file-manager                                                  |
+| M15 | Live broadcasting | Publish to a custom RTMP/RTMPS receiver, show connection status, retry and stop. |
 
 ### V2 — Should-Have (right after shippable)
 
 | #   | Feature                               | Notes                                                                                                 |
 | --- | ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| V1  | RTMP streaming                        | Twitch/YouTube/custom URL, stream-key flow, network-status resilience                                 |
 | V2  | Scene compositor                      | OBS-style but modern: scenes list, source stacking, dnd-kit canvas on Linear matte panels, transforms |
 | V3  | Replay buffer                         | Rolling last-N-seconds buffer with a single-key save                                                  |
 | V4  | Screenshot mode                       | Full/window/region screenshot pipeline reusing capture stack                                          |
@@ -132,7 +133,7 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 - As a user on a mixed GPU laptop, I want the app to just use my iGPU via VAAPI, so that my dGPU isn't woken up and I record at full fps silently.
 - As a user, I want recordings saved as MKV and auto-remuxed to MP4, so that a crash doesn't lose the file and I still get an upload-ready output.
 - As a user whose compositor doesn't support region selections, I still want region recording to work, so that the tool feels consistent across my machines.
-- As a stream-minded user, I want the streaming tab clearly labeled "coming in V2," so that I trust the tool is growing in that direction instead of just not having it.
+- As a stream-minded user, I want to choose a receiver and see when my broadcast connects, reconnects or stops.
 
 ### Audio (MVP)
 
@@ -275,7 +276,7 @@ Development and release progression follow three strict lifecycle tiers:
 ### 10.1 Alpha Foundation (Phases 0 – 9)
 
 - **Focus:** Vertical recording foundation, Wayland portal capture (`ashpd`), lock-free SPSC frame ring, x264 software encoder, floating HUD window, Camera PiP, Library with thumbnails, **final locked Linear UI (`DESIGN.md v6.1`)**, Starship Control UDS bridge runtime wiring (Phase 8), and container crash-resilience with native hybrid MP4 (`hybrid_mp4`) and isolated subprocess muxing (`ssp-mux`) (Phase 9).
-- **Current App Version:** `0.1.0-beta.7` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
+- **Current App Version:** `0.1.0-beta.8` (Phases 0–9 core recording, Starship UDS bridge + CET export, hybrid MP4/subprocess muxer and chapters/auto-split shipped; Phases 11–14.1 beta features shipped with the live gates listed in PLAN.md's register).
 - **Exit Criteria:** Zero corrupted recordings under force-kill stress testing; automated release artifacts (exclusively `.deb`, `.rpm`, `.pkg.tar.zst` via `nfpm`, plus `SHA256SUMS`) pass clean-container CI smoke tests.
 
 ### 10.2 Strict Beta Releases (Phases 10 – 14)

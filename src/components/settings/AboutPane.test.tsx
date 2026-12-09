@@ -20,7 +20,7 @@ describe("AboutPane (§6.4 / 6.1)", () => {
           compositor: "kwin_wayland",
           windowCapture: true,
         },
-        version: { app: "0.1.0-beta.7", ipcContract: "1.11.0" },
+        version: { app: "0.1.0-beta.8", ipcContract: "1.13.0" },
       },
     });
   });
@@ -28,12 +28,12 @@ describe("AboutPane (§6.4 / 6.1)", () => {
   it("renders app name and version", () => {
     render(<AboutPane />);
     expect(screen.getByText("Screen Studio Pro")).toBeInTheDocument();
-    expect(screen.getByText("0.1.0-beta.7")).toBeInTheDocument();
+    expect(screen.getByText("0.1.0-beta.8")).toBeInTheDocument();
   });
 
   it("renders IPC contract version", () => {
     render(<AboutPane />);
-    expect(screen.getAllByText("1.11.0").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("1.13.0").length).toBeGreaterThanOrEqual(2);
   });
 
   it("renders capability matrix", () => {

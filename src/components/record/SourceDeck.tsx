@@ -209,6 +209,85 @@ function RegionDragRect({
   );
 }
 
+/* DESIGN v7.0: numeric region entry. Values are source-native pixels
+   (the same geometry RegionDragHandle commits); edits commit on blur /
+   Enter so typing never spams source_region_set. Aspect lock preserves
+   the rect ratio captured when the lock engaged. */
+function RegionNumericInputs({
+  rect,
+  sourceId,
+  disabled,
+  onCommit,
+}: {
+  rect: { x: number; y: number; w: number; h: number };
+  sourceId: string;
+  disabled: boolean;
+  onCommit: (sourceId: string, rect: { x: number; y: number; w: number; h: number }) => void;
+}) {
+  const [locked, setLocked] = useState(false);
+  const ratioRef = useRef<number>(rect.h > 0 ? rect.w / rect.h : 16 / 9);
+
+  function commit(field: "x" | "y" | "w" | "h", raw: string) {
+    const v = Math.round(Number(raw));
+    if (!Number.isFinite(v)) return;
+    const next = { ...rect, [field]: Math.max(field === "w" || field === "h" ? 1 : 0, v) };
+    if (locked && (field === "w" || field === "h")) {
+      if (field === "w") next.h = Math.max(1, Math.round(next.w / ratioRef.current));
+      else next.w = Math.max(1, Math.round(next.h * ratioRef.current));
+    }
+    onCommit(sourceId, next);
+  }
+
+  const field = (label: string, key: "x" | "y" | "w" | "h") => (
+    <label className="flex items-center gap-1 text-label text-ink-secondary">
+      {label}
+      <input
+        type="number"
+        min={key === "w" || key === "h" ? 1 : 0}
+        defaultValue={rect[key]}
+        key={`${key}-${rect[key]}`}
+        disabled={disabled}
+        aria-label={`Region ${label}`}
+        onBlur={(e) => commit(key, e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        className="h-8 w-16 rounded-xs border border-subtle bg-canvas px-1.5 font-mono text-mono-sm text-ink disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      />
+    </label>
+  );
+
+  return (
+    <div
+      className="mt-3 flex flex-wrap items-center gap-2"
+      role="group"
+      aria-label="Region numeric entry"
+    >
+      <span className="text-label font-medium text-ink-secondary">Region</span>
+      {field("X", "x")}
+      {field("Y", "y")}
+      {field("W", "w")}
+      {field("H", "h")}
+      <button
+        type="button"
+        aria-pressed={locked}
+        disabled={disabled}
+        onClick={() => {
+          if (!locked) ratioRef.current = rect.h > 0 ? rect.w / rect.h : 16 / 9;
+          setLocked((v) => !v);
+        }}
+        className={
+          locked
+            ? "h-8 rounded-xs border border-subtle bg-active px-2 text-label font-medium text-ink disabled:opacity-50"
+            : "h-8 rounded-xs border border-subtle bg-solid px-2 text-label text-ink-secondary disabled:opacity-50"
+        }
+      >
+        {locked ? "Aspect locked" : "Lock aspect"}
+      </button>
+    </div>
+  );
+}
+
 export interface SourceDeckProps {
   hideHeaderChips?: boolean;
 }
@@ -281,10 +360,7 @@ export default function SourceDeck({ hideHeaderChips = false }: SourceDeckProps 
   }, [selectable, selectRegion]);
 
   return (
-    <section
-      aria-label="Source"
-      className="studio-deck min-w-0 rounded-md p-3 min-[720px]:p-3.5"
-    >
+    <section aria-label="Source" className="studio-deck min-w-0 rounded-md p-3">
       {!hideHeaderChips && (
         <div className="flex flex-wrap items-center gap-2">
           <SourceChip
@@ -408,6 +484,14 @@ export default function SourceDeck({ hideHeaderChips = false }: SourceDeckProps 
           <CameraPip cameraId={camera.cameraId} recording={sessionStatus === "recording"} />
         ) : null}
       </div>
+      {isRegionActive && regionRect && source.sourceId && (
+        <RegionNumericInputs
+          rect={regionRect}
+          sourceId={source.sourceId}
+          disabled={!selectable}
+          onCommit={setRegionRect}
+        />
+      )}
     </section>
   );
 }

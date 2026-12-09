@@ -1,3 +1,4 @@
+import { IPC_CONTRACT_VERSION } from "../../types/ipc";
 import tauriConf from "../../../src-tauri/tauri.conf.json";
 import { useSspStore } from "../../lib/store";
 import logoUrl from "../../assets/screen-studio-pro-logo.png";
@@ -35,13 +36,13 @@ export default function AboutPane() {
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink-secondary">Version</dt>
             <dd className="text-body-sm text-ink font-mono text-mono-sm">
-              {capabilities?.version?.app ?? tauriConf.version ?? "0.1.0-beta.7"}
+              {capabilities?.version?.app ?? tauriConf.version ?? "0.1.0-beta.8"}
             </dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink">IPC contract</dt>
             <dd className="text-body-sm text-ink text-mono-sm">
-              {capabilities?.version?.ipcContract ?? "1.11.0"}
+              {capabilities?.version?.ipcContract ?? IPC_CONTRACT_VERSION}
             </dd>
           </div>
           <div className="flex justify-between">
@@ -83,7 +84,7 @@ export default function AboutPane() {
           <div className="flex justify-between">
             <dt className="text-body-sm text-ink">IPC contract</dt>
             <dd className="text-body-sm text-ink text-mono-sm">
-              {capabilities?.version?.ipcContract ?? "1.11.0"}
+              {capabilities?.version?.ipcContract ?? IPC_CONTRACT_VERSION}
             </dd>
           </div>
         </dl>

@@ -168,6 +168,8 @@ impl Lifecycle {
             }
             Action::Release(id) => {
                 #[cfg(feature = "encode")]
+                crate::broadcast::require_idle(app)?;
+                #[cfg(feature = "encode")]
                 if app.state::<RecordingHandle>().snapshot().is_some() {
                     return Err(CoreError::portal(
                         "portal.busy",
@@ -178,6 +180,8 @@ impl Lifecycle {
                 release(app, &id)?;
             }
             Action::Quit => {
+                #[cfg(feature = "encode")]
+                crate::broadcast::cancel(app);
                 #[cfg(feature = "encode")]
                 if self.pending.is_some() || app.state::<RecordingHandle>().snapshot().is_some() {
                     self.stop(app, None)?;
@@ -195,6 +199,7 @@ impl Lifecycle {
                 camera_id,
             } => {
                 self.can_start()?;
+                crate::broadcast::require_idle(app)?;
                 let capture = app.state::<CaptureHandle>();
                 let rect = region_rect.or_else(|| capture.region_rect());
                 let info = start(app, source_id, output_dir, rect, camera_id)?;
@@ -357,7 +362,7 @@ fn start(
         crate::pipeline::audio::build_audio_plan(&settings.audio, &settings.capture.audio_tracks)?;
     let dir = output_dir
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(crate::util::paths::videos_dir);
+        .unwrap_or_else(|| std::path::PathBuf::from(&settings.files.dir));
     let sink = std::sync::Arc::new(events::TauriEventSink::new(app.clone()));
     app.state::<RecordingHandle>().start(
         bus,
@@ -372,6 +377,17 @@ fn start(
         capture.drops(),
         Some(app),
     )
+}
+
+#[cfg(feature = "encode")]
+pub fn reserve_broadcast(app: &tauri::AppHandle) -> Result<(), CoreError> {
+    let state = app.state::<AppState>();
+    let lifecycle = state.operations.lock().unwrap_or_else(|e| e.into_inner());
+    lifecycle.can_start()?;
+    if app.state::<RecordingHandle>().snapshot().is_some() {
+        return Err(bad_state("Stop recording before broadcasting."));
+    }
+    crate::broadcast::reserve(app)
 }
 
 /// Bridge-facing lifecycle snapshot (Phase 8): the UDS tool reports the

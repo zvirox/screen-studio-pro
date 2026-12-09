@@ -594,6 +594,7 @@ pub struct StopOutcome {
 /// API §2.3). Mirrors CaptureHandle's plain-slot discipline: a poisoned
 /// lock resumes plain data (§6.4).
 pub struct RecordingHandle {
+    publisher: Option<(String, u32)>,
     active: Mutex<Option<ActiveRecording>>,
     /// The last finished take's additive facts, consumed by the IPC layer
     /// right after `stop` (the operations lock serializes stops).
@@ -810,6 +811,7 @@ impl ActiveRecording {
 impl RecordingHandle {
     pub fn new() -> Self {
         Self {
+            publisher: None,
             active: Mutex::new(None),
             meta: Mutex::new(None),
             #[cfg(test)]
@@ -820,6 +822,54 @@ impl RecordingHandle {
                 30_000_000, false,
             ))),
         }
+    }
+
+    pub fn publisher(url: String, kbps: u32) -> Self {
+        Self {
+            publisher: Some((url, kbps)),
+            ..Self::new()
+        }
+    }
+
+    pub fn start_publishing(
+        &self,
+        app: &tauri::AppHandle,
+        preset: &str,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<StartInfo, CoreError> {
+        let capture = app.state::<crate::capture::CaptureHandle>();
+        let source = capture
+            .active_info()
+            .ok_or_else(|| crate::app_state::bad_state("Choose a source before broadcasting."))?;
+        let bus = source
+            .frame_bus
+            .ok_or_else(|| crate::app_state::bad_state("The selected source is unavailable."))?;
+        let mut settings = app
+            .state::<Mutex<crate::settings::SettingsStore>>()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get()
+            .clone();
+        settings.capture.quality_preset = preset.to_owned();
+        settings.capture.dual_output = false;
+        settings.capture.replay_enabled = false;
+        let audio = super::audio::build_audio_plan(&settings.audio, &[])?;
+        self.start_inner(
+            bus,
+            source.geometry,
+            Path::new(""),
+            "",
+            "flv",
+            sink,
+            audio,
+            capture.region_rect(),
+            None,
+            capture.drops(),
+            Some(app),
+            Some(settings),
+            AutoSplitConfig::default(),
+            None,
+        )
     }
 
     /// 13.2: the live replay buffer (for the save-replay hand-off).
@@ -1019,19 +1069,27 @@ impl RecordingHandle {
         // Encoder + quality preset from the SETTINGS SNAPSHOT (M8/M11;
         // ARCHITECTURE §4.1: the take resolves its targets at start).
         // The preset's height cap wins; the source is never upscaled.
-        let (encoder_name, preset, camera_self_insert) = if let Some(settings) = settings.as_ref() {
-            (
-                settings.capture.encoder.clone(),
-                crate::pipeline::presets::resolve(&settings.capture.quality_preset),
-                settings.capture.camera_self_insert,
-            )
-        } else {
-            (
-                "auto".to_string(),
-                crate::pipeline::presets::resolve("youtube"),
-                false,
-            )
-        };
+        let (encoder_name, mut preset, camera_self_insert) =
+            if let Some(settings) = settings.as_ref() {
+                (
+                    settings.capture.encoder.clone(),
+                    crate::pipeline::presets::resolve(&settings.capture.quality_preset),
+                    settings.capture.camera_self_insert,
+                )
+            } else {
+                (
+                    "auto".to_string(),
+                    crate::pipeline::presets::resolve("youtube"),
+                    false,
+                )
+            };
+        if self.publisher.is_none()
+            && let Some(settings) = &settings
+        {
+            preset.fps = preset
+                .fps
+                .min(u32::from(settings.capture.frame_rate).max(1));
+        }
         let dims = crate::pipeline::presets::output_size(dims, &preset);
         #[cfg(test)]
         let encoder_name = self
@@ -1069,11 +1127,21 @@ impl RecordingHandle {
         // honest error for a forced backend that cannot initialize. The
         // selection decides the codec NAME, the consume pix_fmt and the
         // option dictionary BEFORE the muxer opens libavcodec.
-        let selection = crate::encode::select_encoder(
+        let mut selection = crate::encode::select_encoder(
             &encoder_name,
             dims,
             crate::pipeline::presets::x264_options(&preset),
         )?;
+        if let Some((_, kbps)) = &self.publisher {
+            selection.options.retain(|(key, _)| {
+                !["crf", "qp", "maxrate", "bufsize", "b"].contains(&key.as_str())
+            });
+            selection.options.extend([
+                ("b".into(), format!("{kbps}k")),
+                ("maxrate".into(), format!("{kbps}k")),
+                ("bufsize".into(), format!("{}k", kbps * 2)),
+            ]);
+        }
         let spec = VideoSpec {
             codec: ff::codec::Id::H264,
             width: dims.0,
@@ -1082,7 +1150,11 @@ impl RecordingHandle {
             frame_rate: (preset.fps, 1),
             options: selection.options.clone(),
         };
-        let path = next_output_path(dir, naming_pattern, container);
+        let path = if self.publisher.is_some() {
+            PathBuf::new()
+        } else {
+            next_output_path(dir, naming_pattern, container)
+        };
         let AudioPlan {
             producers,
             channels,
@@ -1142,13 +1214,23 @@ impl RecordingHandle {
             .and_then(|app| app.path().resource_dir().ok())
             .map(|dir| dir.join("ssp-mux"))
             .filter(|candidate| candidate.is_file());
-        let mux = SubprocessMuxer::spawn_with_stream_pix_fmt(
-            &path,
-            &video_opened,
-            &audio_opened,
-            helper.as_deref(),
-            Some(selection.stream_pix_fmt),
-        )?;
+        let mux = if let Some((url, _)) = &self.publisher {
+            SubprocessMuxer::publish(
+                url,
+                &video_opened,
+                &audio_opened,
+                helper.as_deref(),
+                Some(selection.stream_pix_fmt),
+            )
+        } else {
+            SubprocessMuxer::spawn_with_stream_pix_fmt(
+                &path,
+                &video_opened,
+                &audio_opened,
+                helper.as_deref(),
+                Some(selection.stream_pix_fmt),
+            )
+        }?;
 
         // Wrap the OPENED context in the backend the chain actually chose.
         // All three implement the same `Encoder` seam, so the worker below
@@ -1790,6 +1872,7 @@ fn capture_take(
             snapshot.drop_class = class;
             snapshot.drop_ratio = ratio;
             snapshot.encode_latency_us = latency_meter.averages_us().0;
+            snapshot.rss_bytes = crate::pipeline::stats::current_rss_bytes();
             meter.reset();
             stats_window = Instant::now();
             ctx.events.emit(SessionEvent::Stats(snapshot));
@@ -2069,7 +2152,8 @@ fn capture_take(
         // Drop closes the container without a trailer; the partial file
         // is removed so the library never lists a take it cannot play.
         drop(mux);
-        if let Err(err) = std::fs::remove_file(&path)
+        if !path.as_os_str().is_empty()
+            && let Err(err) = std::fs::remove_file(&path)
             && err.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(%err, "could not remove empty take file");
@@ -2646,6 +2730,102 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
             .expect("stop accepted")
             .expect("clean take");
         assert!(outcome.path.exists(), "module-routed take is playable");
+    }
+
+    #[test]
+    #[ignore = "requires an FFmpeg RTMP receiver on loopback"]
+    fn local_broadcast_receiver_decodes_video_and_audio() {
+        use std::process::{Command, Stdio};
+        let dir = tempfile::tempdir().unwrap();
+        let received = dir.path().join("received.mkv");
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let url = format!("rtmp://127.0.0.1:{port}/live/test");
+        let mut receiver = Command::new("timeout")
+            .args([
+                "18",
+                "ffmpeg",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-listen",
+                "1",
+                "-i",
+                &url,
+                "-c",
+                "copy",
+            ])
+            .arg(&received)
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Wait for the receiver's listening socket without consuming its one connection.
+        let listening = format!("0100007F:{port:04X}");
+        for _ in 0..100 {
+            if std::fs::read_to_string("/proc/net/tcp")
+                .unwrap_or_default()
+                .lines()
+                .any(|line| {
+                    line.contains(&listening) && line.split_whitespace().nth(3) == Some("0A")
+                })
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let handle = RecordingHandle::publisher(url, 2500);
+        handle.force_encoder("x264");
+        let bus = Arc::new(FrameBus::new(8));
+        let ring = Arc::new(crate::pipeline::AudioRing::new(65536));
+        let plan = AudioPlan {
+            producers: vec![],
+            channels: vec![crate::pipeline::audio::MixSource {
+                ring: ring.clone(),
+                gain: 1.0,
+                channel: crate::capture::audio::AudioChannel::Mic,
+            }],
+            row_note: None,
+            audio_tracks: vec![],
+            ducking: false,
+        };
+        let info = handle
+            .start(
+                bus.clone(),
+                (W, H),
+                dir.path(),
+                "unused",
+                "flv",
+                TestSink::new(),
+                Some(plan),
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("receiver accepted stream");
+        for n in 0..90 {
+            let _ = bus.try_push(synthetic_frame_dims(n, wall_us(), W, H));
+            ring.try_push(&[0.1; 1600]);
+            std::thread::sleep(Duration::from_millis(17));
+        }
+        handle.stop(&info.recording_id).unwrap().unwrap();
+        receiver.wait().unwrap();
+        let report = ffprobe_json(&received).expect("received media");
+        let streams = report["streams"].as_array().unwrap();
+        assert!(streams.iter().any(|s| s["codec_name"] == "h264"));
+        assert!(streams.iter().any(|s| s["codec_name"] == "aac"));
+        assert!(
+            Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(received)
+                .args(["-f", "null", "-"])
+                .status()
+                .unwrap()
+                .success()
+        );
     }
 
     #[test]
@@ -3502,6 +3682,7 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
     fn meter_hold_decays_after_quiet() {
         let now = Instant::now();
         let live = MeterReading {
+            envelope: [[0.0, 0.3]; 16],
             rms: 0.3,
             peak: 0.3,
         };

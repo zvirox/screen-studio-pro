@@ -551,7 +551,46 @@ impl SubprocessMuxer {
         crate::encode::ensure_init();
         ensure_output_dir(path)?;
         let (child, stdin) = Self::spawn_child(path, helper)?;
-        // Stream order is fixed: video 0, audio 1 (API take shape).
+        Self::send_specs(
+            child,
+            stdin,
+            path,
+            video_encoder,
+            audio_encoders,
+            stream_pix_fmt,
+            None,
+        )
+    }
+
+    pub fn publish(
+        url: &str,
+        video_encoder: &ff::encoder::Video,
+        audio_encoders: &[ff::encoder::Audio],
+        helper: Option<&Path>,
+        stream_pix_fmt: Option<ff::format::Pixel>,
+    ) -> Result<Self, CoreError> {
+        let path = Path::new("");
+        let (child, stdin) = Self::spawn_child(path, helper)?;
+        Self::send_specs(
+            child,
+            stdin,
+            path,
+            video_encoder,
+            audio_encoders,
+            stream_pix_fmt,
+            Some(url),
+        )
+    }
+
+    fn send_specs(
+        child: std::process::Child,
+        stdin: std::process::ChildStdin,
+        path: &Path,
+        video_encoder: &ff::encoder::Video,
+        audio_encoders: &[ff::encoder::Audio],
+        stream_pix_fmt: Option<ff::format::Pixel>,
+        publish_url: Option<&str>,
+    ) -> Result<Self, CoreError> {
         let mut video_spec =
             ssp_mux::codecpar_to_spec(video_encoder, &encoder_extradata(video_encoder));
         if let Some(pix_fmt) = stream_pix_fmt {
@@ -567,7 +606,7 @@ impl SubprocessMuxer {
                 &encoder_extradata(encoder),
             ));
         }
-        Self::finish_init(child, stdin, path, specs)
+        Self::finish_init(child, stdin, path, specs, publish_url)
     }
 
     /// 13.2: spawn the child for a video-only clip from a pre-built spec
@@ -580,7 +619,7 @@ impl SubprocessMuxer {
         crate::encode::ensure_init();
         ensure_output_dir(path)?;
         let (child, stdin) = Self::spawn_child(path, helper)?;
-        Self::finish_init(child, stdin, path, vec![spec])
+        Self::finish_init(child, stdin, path, vec![spec], None)
     }
 
     /// Spawn the `ssp-mux` child (piped stdio, fd hygiene) and take its stdin.
@@ -633,8 +672,10 @@ impl SubprocessMuxer {
         mut stdin: std::process::ChildStdin,
         path: &Path,
         specs: Vec<ssp_mux::wire::StreamSpec>,
+        publish_url: Option<&str>,
     ) -> Result<Self, CoreError> {
         let init = ssp_mux::wire::Init {
+            publish_url: publish_url.map(str::to_owned),
             path: path.to_string_lossy().into_owned(),
             streams: specs,
         };
@@ -652,10 +693,22 @@ impl SubprocessMuxer {
         }
         // One ack byte AFTER the child wrote the container header — this is
         // the start-side guarantee the in-process builder gave us.
-        let mut ack = [0u8; 1];
         let mut stdout = child.stdout.take().expect("piped stdout");
-        let acked = stdout.read_exact(&mut ack).map(|_| ack[0] == 1);
-        drop(stdout);
+        let mut read_ack = move || {
+            let mut ack = [0u8; 1];
+            stdout.read_exact(&mut ack).map(|_| ack[0] == 1)
+        };
+        let acked = if publish_url.is_some() {
+            // DNS and protocol handshakes can outlast the socket I/O timeout.
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let _ = tx.send(read_ack());
+            });
+            rx.recv_timeout(std::time::Duration::from_secs(7))
+                .unwrap_or_else(|err| Err(std::io::Error::other(err)))
+        } else {
+            read_ack()
+        };
         match acked {
             Ok(true) => {}
             Ok(false) | Err(_) => {
@@ -1045,6 +1098,7 @@ mod tests {
         );
         let init = ssp_mux::wire::Init {
             path: path.to_string_lossy().into_owned(),
+            publish_url: None,
             streams: vec![ssp_mux::codecpar_to_spec(&opened, &extradata)],
         };
         let mut encoder = SwX264::from_open(opened);

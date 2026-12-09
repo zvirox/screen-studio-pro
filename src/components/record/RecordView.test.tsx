@@ -1,11 +1,8 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RecordView from "./RecordView";
-import {
-  useSspStore,
-  INITIAL_SESSION,
-  INITIAL_SOURCE,
-} from "../../lib/store";
+import Sidebar from "../chrome/Sidebar";
+import { useSspStore, INITIAL_SESSION, INITIAL_SOURCE } from "../../lib/store";
 import type { SourceCapabilities, SourceSelected } from "../../types/ipc";
 import type * as ipcModule from "../../lib/ipc";
 
@@ -23,13 +20,12 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
   };
 });
 
-import {
-  recordingStart,
-  recordingStop,
-  sourceSelect,
-} from "../../lib/ipc";
+import { recordingStart, recordingStop, sourceSelect } from "../../lib/ipc";
 
-/* §6.1 Record view, 1.5 slice: source deck + audio strip + camera slab
+/* DESIGN v7.0 shell: the CaptureInspector (source switcher, camera,
+   presets) now lives in the Sidebar, so these tests compose
+   Sidebar + RecordView the way App does.
+   §6.1 Record view, 1.5 slice: source deck + audio strip + camera slab
    (4.2, PiP floats over the preview frame) + action row. The §6.3
    education slot is the first-run experience; the flow smoke below walks
    click → consent → recording → stop at the component level. */
@@ -57,17 +53,18 @@ describe("RecordView (§6.1 slice)", () => {
   });
 
   it("composes the deck and the action row", () => {
-    render(<RecordView />);
+    render(
+      <>
+        <Sidebar />
+        <RecordView />
+      </>,
+    );
     expect(screen.getByRole("region", { name: "Source" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "Recording controls" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Recording controls" })).toBeInTheDocument();
     // §6.1 #4 camera slab present (idle = ghost chip)
     expect(screen.getByRole("button", { name: /Add camera/ })).toBeInTheDocument();
     // first-run education slot visible (§6.3)
-    expect(
-      screen.getByText(/Choose a source to start portal capture/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Choose a source to start portal capture/)).toBeInTheDocument();
   });
 
   it("flow smoke: chip → consent → Record enabled → recording → stop → idle", async () => {
@@ -89,7 +86,12 @@ describe("RecordView (§6.1 slice)", () => {
       },
     });
 
-    render(<RecordView />);
+    render(
+      <>
+        <Sidebar />
+        <RecordView />
+      </>,
+    );
 
     // click → consent (source_select resolves the §2.1 reply)
     fireEvent.click(screen.getByRole("button", { name: /Monitor/ }));
@@ -120,37 +122,9 @@ describe("RecordView (§6.1 slice)", () => {
     expect(screen.getByRole("button", { name: /Record/ })).toBeEnabled();
   });
 
-  it("renders wide-window tri-panel studio floating architecture (DESIGN v3.0)", () => {
-    render(<RecordView />);
-
-    // Left floating inspector
-    expect(screen.getByRole("complementary", { name: "Capture Inspector" })).toBeInTheDocument();
-
-    // Center hero canvas & sub-canvas audio mixer
-    expect(screen.getByRole("region", { name: "Source" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Audio Mixer Deck" })).toBeInTheDocument();
-
-    // Right takes and presets gallery
-    expect(
-      screen.getByRole("complementary", { name: "Takes and Presets Gallery" }),
-    ).toBeInTheDocument();
-  });
-
-  it("toggles takes gallery on compact viewports", () => {
-    render(<RecordView />);
-
-    const toggleBtn = screen.getByRole("button", {
-      name: "Toggle recent takes and presets gallery",
-    });
-    expect(toggleBtn).toBeInTheDocument();
-    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
-
-    fireEvent.click(toggleBtn);
-    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
-    expect(toggleBtn).toHaveTextContent("Hide Takes & Presets");
-
-    fireEvent.click(toggleBtn);
-    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
-    expect(toggleBtn).toHaveTextContent("Show Takes & Presets");
+  it("keeps source controls next to the preview and browsing in Library",()=>{
+    render(<RecordView/>);
+    expect(screen.getByRole("complementary",{name:"Capture Inspector"})).toBeVisible();
+    expect(screen.queryByRole("complementary",{name:"Takes and Presets Gallery"})).toBeNull();
   });
 });

@@ -4,6 +4,23 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.8] - 2026-12-09
+
+### Added
+
+- Redesigned dashboard, capture workspace, settings, and paginated library under DESIGN v7.5.
+- System Health and Starship Control task history.
+- Session-only custom RTMP/RTMPS broadcasting with connection status and retry.
+
+### Verification notes
+
+- Local RTMP receiver verified with H.264 video and AAC audio. Provider, physical-device, upgrade, and fractional-scaling checks remain outstanding.
+
+
+### Added
+
+- **DESIGN v7.0 sidebar shell (approved redesign):** collapsible left sidebar (Studio/Library/Settings workspaces, settings-category menu, capture inspector host), dashboard center with region numeric inputs, mixer deck below the preview with vertical LED segment meters + mix-bus bridge, and a right stats rail (FPS/bitrate sparklines, drops, latency, loudness, RSS). Settings gain two-column short rows at wide widths. Palette/token law unchanged from v6.2; layout law replaced per explicit user overrule. IPC contract → **1.12.0** (additive `rssBytes` on `recording/stats`).
+
 ### Fixed
 
 - **Spurious startup library error:** `prefs_get` routed a missing-key read through `db_error`, logging `ERROR library db failure: Query returned no rows` at every boot even though unknown prefs are optional by design (API §2.6). The lookup now uses rusqlite `optional()` so only real DB failures log.

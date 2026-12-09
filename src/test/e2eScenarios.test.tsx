@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitForElementToBeRemoved, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitForElementToBeRemoved } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import {
@@ -201,20 +201,19 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
       render(<App />);
     });
 
-    // 2. Verify NavBar renders with banner role, brand title, and CSD window controls
-    const navBar = screen.getByRole("banner");
+    // 2. Verify the v7.0 shell: TitleBar region (brand + CSD controls),
+    // sidebar telemetry chip, and the Record CTA in the ActionRow.
+    const navBar = screen.getByRole("region", { name: "Window Title Bar" });
     expect(navBar).toBeInTheDocument();
     expect(screen.getByText("Screen Studio Pro")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /close window/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /minimize window/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /maximize window/i })).toBeInTheDocument();
-
-    // 3. Verify telemetry badge and Record CTA button are present in titlebar
-    expect(screen.getByLabelText(/telemetry:/i)).toBeInTheDocument();
-    expect(within(navBar).getByRole("button", { name: /^record$/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", {name:"System Health"})).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^record$/i })).toBeInTheDocument();
 
     // 4. Verify view capsule tabs exist for Record, Library, Settings
-    const recordBtn = screen.getByRole("tab", { name: /record/i });
+    const recordBtn = screen.getByRole("tab", { name: /^capture$/i });
     const libraryBtn = screen.getByRole("tab", { name: /library/i });
     const settingsBtn = screen.getByRole("tab", { name: /settings/i });
 
@@ -261,9 +260,7 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
     expect(useSspStore.getState().source.status).toBe("idle");
     const sourceRegion = screen.getByRole("region", { name: /source/i });
     expect(sourceRegion).toBeInTheDocument();
-    expect(
-      screen.getByText(/Choose a source to start portal capture/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Choose a source to start portal capture/i)).toBeInTheDocument();
 
     const monitorBtn = screen.getByRole("button", { name: /monitor/i });
     expect(monitorBtn).toBeInTheDocument();
@@ -405,9 +402,8 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
       render(<App />);
     });
 
-    // 2. Query Primary Record CTA button in NavBar and click it to start recording
-    const navBar = screen.getByRole("banner");
-    const recordCta = within(navBar).getByRole("button", { name: /^record$/i });
+    // 2. Query the primary Record CTA (ActionRow in the v7.0 shell) and click it
+    const recordCta = screen.getByRole("button", { name: /^record$/i });
     expect(recordCta).toBeInTheDocument();
 
     mockRecordingStart.mockResolvedValueOnce(DUMMY_START_REPLY);
@@ -418,8 +414,8 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
     expect(useSspStore.getState().session.status).toBe("recording");
     expect(useSspStore.getState().session.recordingId).toBe("rec_e2e_001");
 
-    // 3. CTA button transitions to Stop recording button in DOM
-    const stopCta = within(navBar).getByRole("button", { name: /stop recording/i });
+    // 3. CTA button transitions to Stop & save in the ActionRow (v7.0 shell)
+    const stopCta = screen.getByRole("button", { name: /stop/i });
     expect(stopCta).toBeInTheDocument();
 
     // 4. Emit 1Hz recording ticks (simulate 2 seconds elapsed)
@@ -432,7 +428,7 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
       useSspStore.getState().onTick(tickEvt);
     });
     expect(useSspStore.getState().session.elapsedMs).toBe(2000);
-    expect(within(navBar).getByText("0:02")).toBeInTheDocument();
+    expect(screen.getAllByText("0:02").length).toBeGreaterThan(0);
     expect(screen.getByRole("timer")).toHaveTextContent("0:02");
 
     // 5. Stop recording via clicking Stop CTA button in DOM
@@ -501,7 +497,7 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
       updatedAt: "2026-11-18T17:15:00Z",
     };
 
-    mockLibraryList.mockResolvedValueOnce({
+    mockLibraryList.mockResolvedValue({
       items: [libraryTakeItem],
       total: 1,
       page: { limit: 50, offset: 0 },
@@ -538,16 +534,16 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
     });
 
     // 2. Verify all initial DOM structures are rendered at 1360px
-    const header = screen.getByRole("banner");
+    const header = screen.getByRole("region", { name: "Window Title Bar" });
     expect(header).toBeInTheDocument();
 
     const tabList = screen.getByRole("tablist", { name: /views/i });
     expect(tabList).toBeInTheDocument();
 
-    const recordTab = screen.getByRole("tab", { name: /record/i });
+    const recordTab = screen.getByRole("tab", { name: /^capture$/i });
     expect(recordTab).toHaveAttribute("aria-selected", "true");
 
-    const mainPanel = screen.getByRole("tabpanel", { name: "Record" });
+    const mainPanel = screen.getByRole("tabpanel", { name: "Capture" });
     expect(mainPanel).toBeInTheDocument();
 
     const sourceRegion = screen.getByRole("region", { name: /source/i });
@@ -563,9 +559,9 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
     });
 
     // 4. Genuine DOM assertions: Header, Navigation, and Record Panel remain fully functional without breaking
-    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Window Title Bar" })).toBeInTheDocument();
     expect(screen.getByRole("tablist", { name: /views/i })).toBeInTheDocument();
-    expect(screen.getByRole("tabpanel", { name: "Record" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "Capture" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /source/i })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /audio/i })).toBeInTheDocument();
 
@@ -583,9 +579,9 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
     });
 
     // 7. Verify layout elements remain stable after viewport restoration
-    expect(screen.getByRole("banner")).toBeInTheDocument();
-    expect(screen.getByRole("tabpanel", { name: "Record" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /record/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Window Title Bar" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "Capture" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^capture$/i })).toHaveAttribute("aria-selected", "true");
   });
 
   /* --------------------------------------------------------------------------
@@ -604,7 +600,8 @@ describe("Tier 4: Real-World Studio Application Scenarios", () => {
       kind: "portal",
       code: "portal.screencast_denied",
       retryable: true,
-      userMessage: "Screen recording permission was denied. Please allow access in your system settings.",
+      userMessage:
+        "Screen recording permission was denied. Please allow access in your system settings.",
       details: null,
     };
     mockSourceSelect.mockRejectedValueOnce(portalError);

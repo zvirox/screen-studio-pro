@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — ScreenStudio Pro
 
 **Version:** 1.2 · **Authority chain:** PRD.md (scope) → ARCHITECTURE.md (structure) → DESIGN.md (UI law v6.0, Final & Locked)
-**Rules applied:** simple, popular, well-documented tools only. No code in this file. MVP scope only (recording), with named seams for V2 streaming and the scene compositor — seams, not scaffolding.
+**Rules applied:** simple, popular, well-documented tools only. No code in this file. The v7.5 shell supports recording and single-destination live broadcasting.
 
 ---
 
@@ -138,7 +138,7 @@ screen-studio-pro/
     │   ├── recording-tokens.css    # SSP-only Record/recording colors
     │   └── tokens.test.ts          # Palette values and contrast tests
     ├── main.tsx / hud-main.tsx
-    ├── App.tsx                     # TitleBar + NavBar + view router (Record/Library/Settings)
+    ├── App.tsx                     # TitleBar + Sidebar shell + view router (Studio/Library/Settings)
     ├── lib/
     │   ├── ipc.ts                  # typed wrappers over invoke() — mirrors src-tauri/ipc
     │   ├── events.ts               # typed listeners for Tauri events (single source)
@@ -149,25 +149,25 @@ screen-studio-pro/
     │   ├── linear/                 # Locked Linear primitives: TitleBar, ThemeToggle, LinearCard, LinearButton, StatCard, StatusPill, ProgressRow, RangeTabs, DonutLegend, echarts-linear-theme
     │   ├── ui/                     # Restyled Button, Radix Popover & Switch, Reveal
     │   ├── record/
-    │   │   ├── RecordView.tsx      # Tri-panel studio layout (1120px) & responsive compact stack
+    │   │   ├── RecordView.tsx      # Sidebar-shell dashboard: center preview/mixer + right stats rail; compact stack
     │   │   ├── CaptureInspector.tsx# Source mode, Camera PiP controls, quality preset & encoder badge
     │   │   ├── SourceDeck.tsx      # Hero 16:9 canvas + JPEG preview + region crop overlay
-    │   │   ├── AudioMixerDeck.tsx  # Dual channel cards, green→amber→red meters, blue gain sliders
+    │   │   ├── AudioMixerDeck.tsx  # Dual channel cards, vertical LED meters (sky→amber→red) + mix-bus bridge, primary gain sliders
     │   │   ├── TakesGallery.tsx    # Recent takes gallery & preset quick switcher
-    │   │   ├── TelemetryDeck.tsx   # Live FPS/bitrate/drop StatCards + ECharts line/donut charts
+    │   │   ├── TelemetryDeck.tsx   # Right-rail stats stack: FPS/bitrate/drop StatCards + sparklines + RSS/budget
     │   │   └── ActionRow.tsx       # Record/Stop CTA, elapsed timer, paused indicator & stats line
     │   ├── library/
     │   │   ├── LibraryGrid.tsx     # §5.5 recording cards + search/sort/empty/missing states
     │   │   ├── RecordingDrawer.tsx # 420px metadata drawer
     │   │   └── DeleteConfirm.tsx   # Centered confirmation dialog over solid dimmed scrim
     │   ├── settings/
-    │   │   ├── SettingsView.tsx    # Left rail + 560px content column
+    │   │   ├── SettingsView.tsx    # Left rail + 720px two-column short-row content column
     │   │   └── *Pane.tsx           # FirstRun, Capture, Audio, Camera, Files, Shortcuts, About
     │   ├── huds/
     │   │   ├── HudBar.tsx          # Transparent-window floating matte Linear HUD toolbar
     │   │   └── CameraPip.tsx       # Draggable/resizable webcam PiP frame inside Hero Canvas
     │   └── chrome/
-    │       ├── NavBar.tsx          # 3-tab flat segmented bar, telemetry chip & Record CTA
+    │       ├── Sidebar.tsx         # Collapsible workspace/menu sidebar, capture inspector host, telemetry chip
     │       ├── BootError.tsx       # Contract version mismatch fallback
     │       └── ToastHost.tsx       # Bottom-center notifications stack
     ├── hooks/
@@ -250,7 +250,7 @@ implement the same `Encoder` trait; the worker holds `Box<dyn Encoder>`.
 
 ### 3.3 Third-party services
 
-None of the network kind. "Third-party" for MVP = **system services**: xdg-desktop-portal, PipeWire, V4L2, compositor-specific protocols — encountered only through their documented client crates. No outbound HTTP in MVP (that keeps the security story short and the CSP strict: `default-src 'self'; ipc: http://ipc.localhost`). Phase 14.2's optional WebSocket listener binds `127.0.0.1` only and is not a third-party service, an outbound connection, or an HTTP server; it exists solely so local companion controllers can reach the same `AppState` tools as UDS.
+The native publisher may connect to the RTMP or RTMPS receiver chosen by the user. The recording and broadcast paths share capture, H.264 and AAC encoding. A separate helper writes interleaved FLV packets to the receiver. Only one session may own the source at a time. "Third-party" for MVP = **system services**: xdg-desktop-portal, PipeWire, V4L2, compositor-specific protocols — encountered only through their documented client crates. No outbound HTTP in MVP (that keeps the security story short and the CSP strict: `default-src 'self'; ipc: http://ipc.localhost`). Phase 14.2's optional WebSocket listener binds `127.0.0.1` only and is not a third-party service, an outbound connection, or an HTTP server; it exists solely so local companion controllers can reach the same `AppState` tools as UDS.
 
 ---
 
@@ -342,5 +342,5 @@ Runtime env is never a release setting — user-facing configuration lives in th
 - **Thumbnails:** one frame per recording, cached as PNG next to metadata row; drawn cheap in the grid; never generated synchronously with view mount (deferred task).
 - **Startup:** no blocking IO on the Tauri main thread; settings load async; first frame ≤ 500ms after consent — measured by CI perf test (PRD G3).
 - **Memory:** recording at 1080p60 stays ~<150MB process RSS; guard via pipeline test backstop (ring buffers, bounded channels — backpressure drops oldest preview frames before dropping encode frames).
-- **V2 seams (built-in but unused):** `Encoder` trait and `Composite` stage cleanly extend to multi-source compositing and RTMP muxing; `library/` schema includes `kind` column now (recording/screenshot/stream-marker) so V2 features need migrations, not rewrites. Everything else: **no speculative V2 code**.
+- **V2 seams (built-in but unused):** `Encoder` trait and `Composite` stage cleanly extend to multi-source compositing; `library/` schema includes `kind` column now (recording/screenshot/stream-marker) so V2 features need migrations, not rewrites. Everything else: **no speculative V2 code**.
 - **Scaling users, not servers:** the app scales by distro packaging and GitHub Releases; the only "hosting" is repo artifacts. Community growth handled by repo hygiene (issues, templates), not infrastructure.

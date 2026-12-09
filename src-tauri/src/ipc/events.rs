@@ -77,6 +77,7 @@ pub struct RecordingTick {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Meter {
+    pub envelope: [[f32; 2]; 16],
     pub rms: f32,
     pub peak: f32,
 }
@@ -117,6 +118,9 @@ pub struct RecordingStats {
     pub drop_ratio: f32,
     /// 12.2: mean encode-stage latency over the window (µs).
     pub encode_latency_us: u64,
+    /// v1.12.0: process resident set at emit time (bytes), null when
+    /// unavailable. Additive — older consumers ignore it.
+    pub rss_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -269,6 +273,7 @@ impl crate::pipeline::stats::EventSink for TauriEventSink {
                         drop_class: drop_class_str(snapshot.drop_class).to_string(),
                         drop_ratio: snapshot.drop_ratio,
                         encode_latency_us: snapshot.encode_latency_us,
+                        rss_bytes: snapshot.rss_bytes,
                     },
                 );
             }
@@ -280,10 +285,12 @@ impl crate::pipeline::stats::EventSink for TauriEventSink {
                         mic: Meter {
                             rms: mic.rms,
                             peak: mic.peak,
+                            envelope: mic.envelope,
                         },
                         desktop: Meter {
                             rms: desktop.rms,
                             peak: desktop.peak,
+                            envelope: desktop.envelope,
                         },
                     },
                 );
@@ -538,6 +545,7 @@ mod tests {
             drop_class: "none".to_string(),
             drop_ratio: 0.0,
             encode_latency_us: 1200,
+            rss_bytes: Some(132_120_576),
         })
         .expect("serialize");
         assert_eq!(
@@ -552,6 +560,7 @@ mod tests {
                 "dropClass": "none",
                 "dropRatio": 0.0,
                 "encodeLatencyUs": 1200,
+                "rssBytes": 132120576,
             })
         );
     }

@@ -70,6 +70,10 @@ pub struct StatsSnapshot {
     pub drop_ratio: f32,
     /// 12.2: mean encode-stage latency over the window (µs).
     pub encode_latency_us: u64,
+    /// v1.12.0 (DESIGN v7.0 stats rail): process resident set at emit
+    /// time. Filled by the session loop (the pure accumulator cannot
+    /// sample /proc); `None` when unavailable — never fabricated.
+    pub rss_bytes: Option<u64>,
 }
 
 /// The fps/drop/bitrate meters (ARCHITECTURE §2 tree: "fps/drop/bitrate
@@ -126,6 +130,7 @@ impl StatsMeter {
             drop_class: crate::pipeline::drops::DropClass::None,
             drop_ratio: 0.0,
             encode_latency_us: 0,
+            rss_bytes: None,
         }
     }
 
@@ -176,6 +181,16 @@ pub enum SessionEvent {
 /// This is deliberately pure: the perf harness feeds it the ACTUAL
 /// `EncodedPacket` pts values (captured at the mux write boundary), so the
 /// number is a property of the recorded take, not of a wall-clock guess.
+/// Current process RSS in bytes from `/proc/self/status` (the same probe
+/// the perf harness uses). `None` on non-Linux or unreadable /proc — the
+/// stats rail renders an em dash rather than a guessed number.
+pub fn current_rss_bytes() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
 pub fn av_drift_us(video_pts: &[i64], audio_pts: &[i64]) -> Option<i64> {
     let mut video = video_pts.to_vec();
     let mut audio = audio_pts.to_vec();

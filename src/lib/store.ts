@@ -60,7 +60,9 @@ import type {
    "starting", "stopping") is UI state and lives here only for the
    DESIGN §5.1 loading states — a reply or rejection always resolves it. */
 
-export type ViewId = "record" | "library" | "settings";
+let libraryRequest = 0;
+
+export type ViewId = "dashboard" | "record" | "stream" | "library" | "settings" | "starship" | "health";
 
 /* ---------- Source projection (§6.1 source deck; API §2.1) ---------- */
 
@@ -226,7 +228,7 @@ export const INITIAL_CAMERA: CameraSlice = {
 /* ---------- Settings projection (§6.4, API §2.6) ---------- */
 
 /** Projection of `settings.capture` (the Rust settings snapshot is the
-    owner; settingsGet/set round-trip it through TOML). */export interface SettingsSlice {
+    owner; settingsGet/set round-trip it through TOML). */ export interface SettingsSlice {
   capture: CaptureSettings | null;
   captureLoading: boolean;
   files: FilesSettings | null;
@@ -295,7 +297,7 @@ export const INITIAL_LIBRARY: LibrarySlice = {
   error: null,
   items: [],
   total: 0,
-  limit: 50,
+  limit: 25,
   offset: 0,
   filter: {},
   sort: { field: "created_at", direction: "desc" },
@@ -359,6 +361,10 @@ function pushToast(state: ToastPush, toast: Omit<Toast, "id">): ToastPush {
 interface SspState {
   view: ViewId;
   setView: (view: ViewId) => void;
+  /** DESIGN v7.0: settings section deep-linked from the sidebar Menu.
+      SettingsView mirrors this into its tab state. */
+  settingsSection: string;
+  setSettingsSection: (id: string) => void;
 
   source: SourceSlice;
   session: SessionSlice;
@@ -452,7 +458,10 @@ interface SspState {
   /** `cmd://source_select("region")` — portal monitor picker + crop rect (M3). */
   selectRegion: () => Promise<void>;
   /** `cmd://source_region_set` — set the region crop rect (M3). */
-  setRegionRect: (sourceId: string, rect: { x: number; y: number; w: number; h: number }) => Promise<void>;
+  setRegionRect: (
+    sourceId: string,
+    rect: { x: number; y: number; w: number; h: number },
+  ) => Promise<void>;
   /** `cmd://source_region_clear` — clear the region crop rect (M3). */
   clearRegionRect: (sourceId: string) => Promise<void>;
   /** `cmd://recording_start` with §2.3 neutral fields (1.3 scope). */
@@ -494,8 +503,10 @@ interface SspState {
 }
 
 export const useSspStore = create<SspState>((set, get) => ({
-  view: "record",
+  view: "dashboard",
   setView: (view) => set({ view }),
+  settingsSection: "camera",
+  setSettingsSection: (id) => set({ settingsSection: id }),
 
   source: INITIAL_SOURCE,
   session: INITIAL_SESSION,
@@ -799,8 +810,7 @@ export const useSspStore = create<SspState>((set, get) => ({
       // The reply resolves after the reader's first decoded frame (API
       // §2.2) — the PiP's first poll can never race the decoder.
       const reply = await cameraOpen(deviceId);
-      const label =
-        get().camera.devices?.find((d) => d.id === deviceId)?.label ?? deviceId;
+      const label = get().camera.devices?.find((d) => d.id === deviceId)?.label ?? deviceId;
       set({
         camera: {
           ...get().camera,
@@ -1079,17 +1089,12 @@ export const useSspStore = create<SspState>((set, get) => ({
         prefs: {
           ...get().prefs,
           pipPosition:
-            "value" in position && typeof position.value === "string"
-              ? position.value
-              : null,
+            "value" in position && typeof position.value === "string" ? position.value : null,
           pipShape:
             "value" in shape && typeof shape.value === "string"
               ? (shape.value as "circle" | "rounded")
               : null,
-          pipSize:
-            "value" in size && typeof size.value === "number"
-              ? size.value
-              : null,
+          pipSize: "value" in size && typeof size.value === "number" ? size.value : null,
           prefsLoading: false,
         },
       });
@@ -1167,9 +1172,7 @@ export const useSspStore = create<SspState>((set, get) => ({
       prefs: {
         ...get().prefs,
         firstRunCompleted:
-          reply && "value" in reply && typeof reply.value === "boolean"
-            ? reply.value
-            : null,
+          reply && "value" in reply && typeof reply.value === "boolean" ? reply.value : null,
       },
     });
   },
@@ -1196,8 +1199,7 @@ export const useSspStore = create<SspState>((set, get) => ({
   /* ---------- Library actions (5.2) ---------- */
 
   async loadLibrary() {
-    if (get().library.status === "loading") return;
-    if (get().library.status === "ready") return;
+    const request = ++libraryRequest;
     set({ library: { ...get().library, status: "loading", error: null } });
     try {
       const { items, total, page } = await libraryList(
@@ -1206,6 +1208,11 @@ export const useSspStore = create<SspState>((set, get) => ({
         get().library.filter,
         get().library.sort,
       );
+      if (request !== libraryRequest) return;
+      if (!items.length && get().library.offset > 0) {
+        get().setLibraryOffset(Math.max(0, Math.floor((total - 1) / page.limit) * page.limit));
+        return get().loadLibrary();
+      }
       set({
         library: {
           ...get().library,
@@ -1217,6 +1224,7 @@ export const useSspStore = create<SspState>((set, get) => ({
         },
       });
     } catch (err) {
+      if (request !== libraryRequest) return;
       set({ library: { ...get().library, status: "error", error: err as IpcError } });
       set((s) =>
         pushToast(s, {
@@ -1314,7 +1322,14 @@ export const useSspStore = create<SspState>((set, get) => ({
 
   async selectMonitor() {
     if (get().source.status === "selecting") return;
-    set({ source: { ...INITIAL_SOURCE, status: "selecting", selectingKind: "monitor", regionRect: null } });
+    set({
+      source: {
+        ...INITIAL_SOURCE,
+        status: "selecting",
+        selectingKind: "monitor",
+        regionRect: null,
+      },
+    });
     try {
       const src = await sourceSelect("monitor");
       set({
@@ -1329,7 +1344,15 @@ export const useSspStore = create<SspState>((set, get) => ({
         },
       });
     } catch (err) {
-      set({ source: { ...INITIAL_SOURCE, status: "error", error: err as IpcError, selectingKind: null, regionRect: null } });
+      set({
+        source: {
+          ...INITIAL_SOURCE,
+          status: "error",
+          error: err as IpcError,
+          selectingKind: null,
+          regionRect: null,
+        },
+      });
       set((s) =>
         pushToast(s, {
           kind: "error",
@@ -1342,7 +1365,9 @@ export const useSspStore = create<SspState>((set, get) => ({
 
   async selectWindow() {
     if (get().source.status === "selecting") return;
-    set({ source: { ...INITIAL_SOURCE, status: "selecting", selectingKind: "window", regionRect: null } });
+    set({
+      source: { ...INITIAL_SOURCE, status: "selecting", selectingKind: "window", regionRect: null },
+    });
     try {
       const src = await sourceSelect("window");
       set({
@@ -1357,7 +1382,15 @@ export const useSspStore = create<SspState>((set, get) => ({
         },
       });
     } catch (err) {
-      set({ source: { ...INITIAL_SOURCE, status: "error", error: err as IpcError, selectingKind: null, regionRect: null } });
+      set({
+        source: {
+          ...INITIAL_SOURCE,
+          status: "error",
+          error: err as IpcError,
+          selectingKind: null,
+          regionRect: null,
+        },
+      });
       set((s) =>
         pushToast(s, {
           kind: "error",
@@ -1370,7 +1403,9 @@ export const useSspStore = create<SspState>((set, get) => ({
 
   async selectRegion() {
     if (get().source.status === "selecting") return;
-    set({ source: { ...INITIAL_SOURCE, status: "selecting", selectingKind: "region", regionRect: null } });
+    set({
+      source: { ...INITIAL_SOURCE, status: "selecting", selectingKind: "region", regionRect: null },
+    });
     try {
       const src = await sourceSelect("region");
       set({
@@ -1384,70 +1419,72 @@ export const useSspStore = create<SspState>((set, get) => ({
           regionRect: null,
         },
       });
-      } catch (err) {
-        set({ source: { ...INITIAL_SOURCE, status: "error", error: err as IpcError, selectingKind: null } });
-        set((s) =>
-          pushToast(s, {
-            kind: "error",
-            title: (err as IpcError).userMessage,
-            code: (err as IpcError).code,
-          }),
-        );
-      }
-    },
+    } catch (err) {
+      set({
+        source: { ...INITIAL_SOURCE, status: "error", error: err as IpcError, selectingKind: null },
+      });
+      set((s) =>
+        pushToast(s, {
+          kind: "error",
+          title: (err as IpcError).userMessage,
+          code: (err as IpcError).code,
+        }),
+      );
+    }
+  },
 
-    async setRegionRect(sourceId, rect) {
-      try {
-        await sourceRegionSet(sourceId, rect);
-        // Update local state with the new rect
-        set((state) => {
-          if (state.source.sourceId === sourceId) {
-            return {
-              source: {
-                ...state.source,
-                regionRect: rect,
-              },
-            };
-          }
-          return state;
-        });
-      } catch (err) {
-        set((s) =>
-          pushToast(s, {
-            kind: "error",
-            title: (err as IpcError).userMessage,
-            code: (err as IpcError).code,
-          }),
-        );
-      }
-    },
+  async setRegionRect(sourceId, rect) {
+    try {
+      await sourceRegionSet(sourceId, rect);
+      // Update local state with the new rect
+      set((state) => {
+        if (state.source.sourceId === sourceId) {
+          return {
+            source: {
+              ...state.source,
+              regionRect: rect,
+            },
+          };
+        }
+        return state;
+      });
+    } catch (err) {
+      set((s) =>
+        pushToast(s, {
+          kind: "error",
+          title: (err as IpcError).userMessage,
+          code: (err as IpcError).code,
+        }),
+      );
+    }
+  },
 
-    async clearRegionRect(sourceId) {
-      try {
-        await sourceRegionClear(sourceId);
-        set((state) => {
-          if (state.source.sourceId === sourceId) {
-            return {
-              source: {
-                ...state.source,
-                regionRect: null,
-              },
-            };
-          }
-          return state;
-        });
-      } catch (err) {
-        set((s) =>
-          pushToast(s, {
-            kind: "error",
-            title: (err as IpcError).userMessage,
-            code: (err as IpcError).code,
-          }),
-        );
-      }
-    },
+  async clearRegionRect(sourceId) {
+    try {
+      await sourceRegionClear(sourceId);
+      set((state) => {
+        if (state.source.sourceId === sourceId) {
+          return {
+            source: {
+              ...state.source,
+              regionRect: null,
+            },
+          };
+        }
+        return state;
+      });
+    } catch (err) {
+      set((s) =>
+        pushToast(s, {
+          kind: "error",
+          title: (err as IpcError).userMessage,
+          code: (err as IpcError).code,
+        }),
+      );
+    }
+  },
 
-    async startRecording() {
+  async startRecording() {
     const { source } = get();
     // Guard matches the ActionRow's disabled logic — the button gates the
     // click, the store gates everything else (keyboard, rapid re-click).

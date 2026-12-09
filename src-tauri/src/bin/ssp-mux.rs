@@ -108,6 +108,8 @@ pub mod wire {
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Init {
         pub path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub publish_url: Option<String>,
         pub streams: Vec<StreamSpec>,
     }
 
@@ -292,8 +294,17 @@ fn write_packet(
     // in-order av_write_frame stays per-stream monotonic across N tracks
     // (Phase 11.1). av_interleaved_write_frame reordered equal-dts
     // cross-stream packets and tripped libavformat's per-stream check.
-    wire.write(ctx)
-        .map_err(|err| io::Error::other(format!("ssp-mux: packet write failed: {err}")))?;
+    let result = if ctx.format().name() == "flv" {
+        wire.write_interleaved(ctx)
+    } else {
+        wire.write(ctx).map(|_| ())
+    };
+    result.map_err(|err| {
+        io::Error::other(format!(
+            "ssp-mux: stream {stream_idx} packet (pts {}, dts {:?}) failed: {err}",
+            packet.pts_us, packet.dts_us
+        ))
+    })?;
     Ok(())
 }
 
@@ -344,13 +355,25 @@ struct Segment {
 /// codecpar (GLOBAL_HEADER extradata included), write the container header.
 fn open_segment(init: &wire::Init) -> Result<Segment, io::Error> {
     let path = Path::new(&init.path);
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut ctx = ff::format::output(path)
-        .map_err(|err| io::Error::other(format!("ssp-mux: output open failed: {err}")))?;
+    let output = if let Some(url) = &init.publish_url {
+        if !(url.starts_with("rtmp://") || url.starts_with("rtmps://")) || url.contains('\0') {
+            return Err(io::Error::other("Invalid broadcast endpoint"));
+        }
+        ff::log::set_level(ff::log::Level::Quiet);
+        let mut options = ff::Dictionary::new();
+        options.set("rw_timeout", "5000000");
+        options.set("tls_verify", "1");
+        ff::format::output_as_with(Path::new(url), "flv", options)
+    } else {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        ff::format::output(path)
+    };
+    let mut ctx =
+        output.map_err(|err| io::Error::other(format!("ssp-mux: output open failed: {err}")))?;
     for spec in &init.streams {
         let codec_id: ff::ffi::AVCodecID = unsafe { enum_from_i32(spec.codec_id) };
         let codec = ff::encoder::find(ff::codec::Id::from(codec_id)).ok_or_else(|| {
@@ -480,6 +503,7 @@ mod tests {
         let pixel: ff::ffi::AVPixelFormat = ff::format::Pixel::YUV420P.into();
         let medium: ff::ffi::AVMediaType = ff::media::Type::Video.into();
         wire::Init {
+            publish_url: None,
             path: path.to_string_lossy().into_owned(),
             streams: vec![wire::StreamSpec {
                 codec_type: medium as i32,

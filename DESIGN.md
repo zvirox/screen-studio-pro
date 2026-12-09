@@ -1,8 +1,10 @@
 # DESIGN.md — ScreenStudio Pro Design System
 
-**Version:** 6.2 · **Date:** 2026-12-06 · **Status:** **FINAL & LOCKED**
+**Version:** 7.5 · **Date:** 2026-12-08 · **Status:** **FINAL & LOCKED**
 
-**v6.2 (additive, 2026-12-06):** adds the **Modules** settings section (14.1 dynamic-module properties) as an 8th rail item. It reuses the existing `--primary` range slider and flat `Switch` with no new control style, color, geometry, or motion — the palette/token/geometry lock of v6.1 is unchanged. Approved as the §6 design-change exception for the 14.1 properties UI.
+**v7.5 (approved 2026-12-08):** The supplied workspace prototype and phased implementation plan govern navigation, studio composition, and utility pages. Live values come from the app. The existing theme tokens apply in both themes.
+
+**v7.0 (layout revision, 2026-12-08):** replaces the v6.1/v6.2 top-NavBar tri-panel geometry with the approved sidebar shell: a collapsible left sidebar (workspaces + menu + capture inspector), a center dashboard (16:9 preview with region selection, mixer deck below it), and a right stats rail. The palette, token exceptions, typography, primitive geometry (8/6/4px), and flat-opaque law of v6.1/v6.2 are **unchanged** — this revision changes layout regions only. Approved by explicit user overrule of the v6.2 lock after reviewing interactive mockups (sidebar shell, vertical LED meters, stats rail, compact breakpoint). **v6.2 (additive, 2026-12-06)** added the Modules settings section (14.1) as an 8th rail item, reusing existing controls with no new style.
 
 **Authority:** PRD.md (product scope) → PRODUCT.md (brand feel) → **this file (visual law)**  
 **Lock Rule:** The **Unified Linear-Style Design System** is finalized and locked to the palette and token exceptions in this version. Layout, typography, component geometry, and interactions remain unchanged. No frosted glass, translucent surfaces, pill buttons, extra shadows, or macOS traffic lights are permitted. Automated enforcement runs on every check via `npm run check:linear` (`scripts/check-linear.mjs`).
@@ -14,6 +16,7 @@
 **Feel:** High-density, crisp, flat-matte Linux desktop engineering studio inspired by Linear. Built for clarity, low cognitive overhead, and effortless contrast across **Dark** (default) and **Light** modes (`html[data-theme="dark|light"]`, persisted under `localStorage["ui-theme"]` and applied before first paint in `index.html`).
 
 ### Non-Negotiable Principles
+
 1. **Flat Opaque Surfaces:** All chrome, decks, cards, drawers, modals, popovers, and HUDs use opaque surface tokens separated by `1px` structural borders (`--border`, `--border-strong`). `backdrop-filter: blur(...)`, translucent surface fills, Tailwind `/opacity` modifiers on surfaces/text/borders, and glow effects are forbidden. Only the scrim, chart-fade, and card-shadow tokens listed in §2 may use alpha colors.
 2. **Dark Default, Light Parity:**
    - Dark mode uses the single card elevation token `--shadow-card`; no other shadows are permitted. Focus rings use crisp `outline: 2px solid var(--primary-text)`.
@@ -38,69 +41,69 @@ Shared semantic color values live in `src/styles/linear-theme.css` (byte-identic
 
 ### 2.1 Dark Mode (default) — shared palette
 
-| Token | Value | Role |
-|---|---|---|
-| `--bg-app`, `--bg-sidebar`, `--bg-surface` | `#1C1C1C` | Window ground, sidebar, cards, panels, dialogs, HUD |
-| `--bg-surface-2`, `--bg-active` | `#292929` | Inputs/nested surfaces and selected states |
-| `--bg-hover` | `#232323` | Hover fill |
-| `--bg-track`, `--bg-bar-idle` | `#333333` | Switch/progress tracks and idle bars |
-| `--border`, `--chart-grid` | `#2E2E2E` | Hairline borders and chart gridlines |
-| `--border-strong` | `#363636` | Strong/selected boundaries |
-| `--text` | `#FFFFFF` | Headings, primary metrics, active text |
-| `--text-secondary` | `#CBCBCB` | Body text, labels and table rows |
-| `--text-muted` | `#B4B4B4` | Units, timestamps, table headers, inactive tabs |
-| `--text-faint` | `#939393` | Hints and disabled text |
-| `--blue` | `#346AFE` | Series / clip color |
-| `--sky`, `--sky-text` | `#2FADFF`, `#2FADFF` | Positive: healthy, online, done, up; series 2 and waveform |
-| `--amber` | `#F6940F` | Warning and series color |
-| `--pink`, `--purple`, `--orange` | `#FC669B`, `#6D59F9`, `#FB6801` | Series / clip colors |
-| `--red`, `--red-text` | `#FC4232`, `#FF6B5E` | Error/critical fills and negative delta text |
-| `--gray` | `#4F4F4F` | Neutral series |
-| `--chip-sky`, `--chip-red` | `#1F303C`, `#2D1F1F` | Solid positive/negative chip fills |
-| `--close-hover` | `#E5484D` | Window close hover fill; icon uses theme-aware `--text` to preserve the shared palette checksum |
-| `--scrim`, `--chart-fade-up`, `--chart-fade-down` | `rgba(0,0,0,0.7)`, `rgba(47,173,255,0.15)`, `rgba(252,66,50,0.15)` | Modal scrim and chart-area fades; only these tokens may be translucent |
-| `--shadow-card` | `0 12px 28px -6px rgba(0,0,0,0.5)` | Sole card shadow in either theme |
+| Token                                             | Value                                                              | Role                                                                                            |
+| ------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `--bg-app`, `--bg-sidebar`, `--bg-surface`        | `#1C1C1C`                                                          | Window ground, sidebar, cards, panels, dialogs, HUD                                             |
+| `--bg-surface-2`, `--bg-active`                   | `#292929`                                                          | Inputs/nested surfaces and selected states                                                      |
+| `--bg-hover`                                      | `#232323`                                                          | Hover fill                                                                                      |
+| `--bg-track`, `--bg-bar-idle`                     | `#333333`                                                          | Switch/progress tracks and idle bars                                                            |
+| `--border`, `--chart-grid`                        | `#2E2E2E`                                                          | Hairline borders and chart gridlines                                                            |
+| `--border-strong`                                 | `#363636`                                                          | Strong/selected boundaries                                                                      |
+| `--text`                                          | `#FFFFFF`                                                          | Headings, primary metrics, active text                                                          |
+| `--text-secondary`                                | `#CBCBCB`                                                          | Body text, labels and table rows                                                                |
+| `--text-muted`                                    | `#B4B4B4`                                                          | Units, timestamps, table headers, inactive tabs                                                 |
+| `--text-faint`                                    | `#939393`                                                          | Hints and disabled text                                                                         |
+| `--blue`                                          | `#346AFE`                                                          | Series / clip color                                                                             |
+| `--sky`, `--sky-text`                             | `#2FADFF`, `#2FADFF`                                               | Positive: healthy, online, done, up; series 2 and waveform                                      |
+| `--amber`                                         | `#F6940F`                                                          | Warning and series color                                                                        |
+| `--pink`, `--purple`, `--orange`                  | `#FC669B`, `#6D59F9`, `#FB6801`                                    | Series / clip colors                                                                            |
+| `--red`, `--red-text`                             | `#FC4232`, `#FF6B5E`                                               | Error/critical fills and negative delta text                                                    |
+| `--gray`                                          | `#4F4F4F`                                                          | Neutral series                                                                                  |
+| `--chip-sky`, `--chip-red`                        | `#1F303C`, `#2D1F1F`                                               | Solid positive/negative chip fills                                                              |
+| `--close-hover`                                   | `#E5484D`                                                          | Window close hover fill; icon uses theme-aware `--text` to preserve the shared palette checksum |
+| `--scrim`, `--chart-fade-up`, `--chart-fade-down` | `rgba(0,0,0,0.7)`, `rgba(47,173,255,0.15)`, `rgba(252,66,50,0.15)` | Modal scrim and chart-area fades; only these tokens may be translucent                          |
+| `--shadow-card`                                   | `0 12px 28px -6px rgba(0,0,0,0.5)`                                 | Sole card shadow in either theme                                                                |
 
 ### 2.2 Light Mode — shared palette
 
-| Token | Value | Role |
-|---|---|---|
-| `--bg-app` | `#F8F9FA` | Window, titlebar and workspace ground |
-| `--bg-sidebar`, `--bg-surface-2` | `#F3F4F6` | Sidebar/rail and nested surfaces |
-| `--bg-surface` | `#FFFFFF` | Cards, panels, dialogs and HUD |
-| `--bg-active`, `--bg-track`, `--bg-bar-idle` | `#E5E7EB` | Selected states, tracks and idle bars |
-| `--bg-hover` | `#EEF0F2` | Hover fill |
-| `--border` | `#E5E7EB` | Hairline borders |
-| `--border-strong`, `--chart-grid` | `#D1D5DB` | Strong boundaries and chart gridlines |
-| `--text`, `--text-secondary` | `#111827` | Headings, body text and labels |
-| `--text-muted`, `--text-faint` | `#5B6370`, `#818998` | Secondary and faint text |
-| `--blue` | `#2563EB` | Series / clip color |
-| `--sky`, `--sky-text` | `#0284C7`, `#0369A1` | Positive states and positive delta text |
-| `--amber` | `#D97706` | Warning and series color |
-| `--pink`, `--purple`, `--orange` | `#DB2777`, `#6D28D9`, `#EA580C` | Series / clip colors |
-| `--red`, `--red-text`, `--gray` | `#DC2626`, `#B91C1C`, `#868E9C` | Error/critical, negative delta text and neutral series |
-| `--chip-sky`, `--chip-red` | `#E0F2FE`, `#FEE2E2` | Solid positive/negative chip fills |
-| `--close-hover` | `#E5484D` | Window close hover fill; icon uses theme-aware `--text` to preserve the shared palette checksum |
-| `--scrim`, `--chart-fade-up`, `--chart-fade-down` | `rgba(0,0,0,0.4)`, `rgba(2,132,199,0.1)`, `rgba(220,38,38,0.1)` | Modal scrim and chart-area fades; only these tokens may be translucent |
-| `--shadow-card` | `0 1px 2px rgb(16 24 40 / 5%)` | Sole card shadow in either theme |
+| Token                                             | Value                                                           | Role                                                                                            |
+| ------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `--bg-app`                                        | `#F8F9FA`                                                       | Window, titlebar and workspace ground                                                           |
+| `--bg-sidebar`, `--bg-surface-2`                  | `#F3F4F6`                                                       | Sidebar/rail and nested surfaces                                                                |
+| `--bg-surface`                                    | `#FFFFFF`                                                       | Cards, panels, dialogs and HUD                                                                  |
+| `--bg-active`, `--bg-track`, `--bg-bar-idle`      | `#E5E7EB`                                                       | Selected states, tracks and idle bars                                                           |
+| `--bg-hover`                                      | `#EEF0F2`                                                       | Hover fill                                                                                      |
+| `--border`                                        | `#E5E7EB`                                                       | Hairline borders                                                                                |
+| `--border-strong`, `--chart-grid`                 | `#D1D5DB`                                                       | Strong boundaries and chart gridlines                                                           |
+| `--text`, `--text-secondary`                      | `#111827`                                                       | Headings, body text and labels                                                                  |
+| `--text-muted`, `--text-faint`                    | `#5B6370`, `#818998`                                            | Secondary and faint text                                                                        |
+| `--blue`                                          | `#2563EB`                                                       | Series / clip color                                                                             |
+| `--sky`, `--sky-text`                             | `#0284C7`, `#0369A1`                                            | Positive states and positive delta text                                                         |
+| `--amber`                                         | `#D97706`                                                       | Warning and series color                                                                        |
+| `--pink`, `--purple`, `--orange`                  | `#DB2777`, `#6D28D9`, `#EA580C`                                 | Series / clip colors                                                                            |
+| `--red`, `--red-text`, `--gray`                   | `#DC2626`, `#B91C1C`, `#868E9C`                                 | Error/critical, negative delta text and neutral series                                          |
+| `--chip-sky`, `--chip-red`                        | `#E0F2FE`, `#FEE2E2`                                            | Solid positive/negative chip fills                                                              |
+| `--close-hover`                                   | `#E5484D`                                                       | Window close hover fill; icon uses theme-aware `--text` to preserve the shared palette checksum |
+| `--scrim`, `--chart-fade-up`, `--chart-fade-down` | `rgba(0,0,0,0.4)`, `rgba(2,132,199,0.1)`, `rgba(220,38,38,0.1)` | Modal scrim and chart-area fades; only these tokens may be translucent                          |
+| `--shadow-card`                                   | `0 1px 2px rgb(16 24 40 / 5%)`                                  | Sole card shadow in either theme                                                                |
 
 ### 2.3 Primary Accent — Studio Burgundy (`src/styles/app-accent.css`)
 
 The only file that differs between the six apps. The record action is the primary action, so Burgundy is the single primary accent.
 
-| Token | Dark | Light | Role |
-|---|---|---|---|
-| `--primary` | `#D01846` | `#9F1239` | Primary button fill, switch on, slider/fader, in-progress fill, selected border |
-| `--primary-hover` | `#B7153E` | `#8C1032` | Primary button hover/active |
-| `--primary-fg` | `#FFFFFF` | `#FFFFFF` | Primary button text |
-| `--primary-text` | `#FB7185` | `#9F1239` | Links, 2px focus ring, selected tab text/underline, active nav icon, assigned/info chip text |
-| `--primary-tint` | `#351B22` | `#F8EEF1` | Assigned/info chip fill |
-| `--primary-border` | `#E11D48` | `#9F1239` | Record button border (dark keeps it visible on the card) |
+| Token              | Dark      | Light     | Role                                                                                         |
+| ------------------ | --------- | --------- | -------------------------------------------------------------------------------------------- |
+| `--primary`        | `#D01846` | `#9F1239` | Primary button fill, switch on, slider/fader, in-progress fill, selected border              |
+| `--primary-hover`  | `#B7153E` | `#8C1032` | Primary button hover/active                                                                  |
+| `--primary-fg`     | `#FFFFFF` | `#FFFFFF` | Primary button text                                                                          |
+| `--primary-text`   | `#FB7185` | `#9F1239` | Links, 2px focus ring, selected tab text/underline, active nav icon, assigned/info chip text |
+| `--primary-tint`   | `#351B22` | `#F8EEF1` | Assigned/info chip fill                                                                      |
+| `--primary-border` | `#E11D48` | `#9F1239` | Record button border (dark keeps it visible on the card)                                     |
 
 ### 2.4 Recording-Only Tokens (`src/styles/recording-tokens.css`)
 
-| Token | Dark | Light | Role |
-|---|---|---|---|
+| Token       | Dark      | Light     | Role                                                    |
+| ----------- | --------- | --------- | ------------------------------------------------------- |
 | `--rec-red` | `#EF4444` | `#DC2626` | Broadcast Signal Red: live recording dot and timer only |
 
 Burgundy is now the primary accent, so the separate burgundy recording tokens are gone. Burgundy and the recording red are close in hue: the live state is always shown with a pulsing dot plus a `REC` label, never color alone. Recording red is strictly limited to the live indicator and timer (titlebar `REC` badge, HUD pulse dot, active PiP border). No other color may be hard-coded in components; all component colors reference semantic token names.
@@ -110,44 +113,41 @@ Burgundy is now the primary accent, so the separate burgundy recording tokens ar
 ## 3. Typography & Scale (`12 / 13 / 14 / 16 / 20 / 28 px`)
 
 Both typefaces are self-hosted `.woff2` files in `src/fonts/` (SIL OFL 1.1; network CDNs forbidden):
+
 - **`Inter` (variable 400–700):** `--font-sans`, all UI prose, controls, headers, and numeric stat tiles (`tabular-nums`).
 - **`JetBrains Mono` (variable 400–600):** `--font-mono`, recording timers, dB scales, resolution/fps/bitrate telemetry, hotkeys, and diagnostic logs.
 
-| Token | Size | Weight | Role |
-|---|---|---|---|
-| `display-lg` | `28px` (`1.75rem`) | `600` | StatCard primary metrics |
-| `display-md` | `20px` (`1.25rem`) | `600` | Settings pane titles |
-| `heading` | `16px` (`1rem`) | `600` | Deck headers, modal/drawer headings |
-| `body-md` | `14px` (`0.875rem`) | `400` | Descriptions, body copy |
-| `body-sm` | `13px` (`0.8125rem`) | `400 / 500` | Control labels, tab titles, buttons, table rows |
-| `label` | `12px` (`0.75rem`) | `500` | Field labels, chips, metadata captions |
-| `mono-md` / `mono-sm` | `14px` / `12px` | `500 / 400` | Timers (`tabular-nums`), telemetry badges |
+| Token                 | Size                 | Weight      | Role                                            |
+| --------------------- | -------------------- | ----------- | ----------------------------------------------- |
+| `display-lg`          | `28px` (`1.75rem`)   | `600`       | StatCard primary metrics                        |
+| `display-md`          | `20px` (`1.25rem`)   | `600`       | Settings pane titles                            |
+| `heading`             | `16px` (`1rem`)      | `600`       | Deck headers, modal/drawer headings             |
+| `body-md`             | `14px` (`0.875rem`)  | `400`       | Descriptions, body copy                         |
+| `body-sm`             | `13px` (`0.8125rem`) | `400 / 500` | Control labels, tab titles, buttons, table rows |
+| `label`               | `12px` (`0.75rem`)   | `500`       | Field labels, chips, metadata captions          |
+| `mono-md` / `mono-sm` | `14px` / `12px`      | `500 / 400` | Timers (`tabular-nums`), telemetry badges       |
 
 ---
 
 ## 4. Window Chrome, Shared Primitives & Layout Geometry
 
 ### 4.1 Frameless Window & Custom TitleBar (`src-tauri/tauri.conf.json`)
+
 - **Window dimensions:** `1280×800` default, `1024×640` minimum, centered, `decorations: false`, `transparent: false`, `resizable: true`, `shadow: true`.
-- **Top `TitleBar` (`40px`, `h-10`, `--bg-app`, `border-b --border`):**
+- **Top `TitleBar` (`46px`, `--bg-app`, `border-b --border`):**
   - **Left:** `20px` app icon, `Screen Studio Pro` (`13px` semibold), dynamic `11px` monospace version pill read from `tauri.conf.json` (`v0.1.0-beta.1`), and optional live `REC` / `PAUSED` timer indicator while recording.
   - **Center:** Draggable empty region (`data-tauri-drag-region`) supporting double-click maximize/restore.
   - **Right:** `ThemeToggle` (`ui-theme` persisted in `localStorage`), vertical hairline divider, Minimize (`-`), Maximize/Restore, and Close (`×` turns `--close-hover` `#E5484D`). Zero macOS traffic-light CSD dots.
 
-### 4.2 Navigation Strip & Tri-Panel Studio
-- **`NavBar` (`48px`, `h-12`, `--bg-surface`, `border-b --border`):** Centered 3-tab switcher (`Record` | `Library` | `Settings`) using `6px` rounded flat tabs with arrow-key roving; right-aligned telemetry status chip (`1080p60 VAAPI`) + `40px` Record/Stop CTA (`6px` radius).
-- **Record View (`RecordView.tsx`):**
-  - `>= 1120px`: Tri-panel layout — Left `CaptureInspector` (`300px`), Center stack (`SourceDeck` 16:9 Hero Canvas + `AudioMixerDeck` + `ActionRow` fit above the `1280×800` fold + `TelemetryDeck` below), Right `TakesGallery` (`260px`).
-  - `720px–1119px`: `280px` Inspector + fluid Center column; `TakesGallery` toggles cleanly without overflow.
-   - `AudioMixerDeck`: Peak meter bars step **Sky → Amber → Red**; gain fader sliders use `--primary`; mute toggles and device popovers use flat solid surfaces.
-   - `TelemetryDeck`: Real-time `StatCard` metrics (frame rate, bitrate, dropped frames — dropped shows `--red-text` only above zero), a `StatusPill` (Live/Idle) and a single encode-budget `ProgressRow`. No charts (ECharts removed from this app).
+### 4.2 Workspace shell
 
-### 4.3 Library, Settings, Modals & Floating HUDs
-- **Library (`LibraryGrid.tsx`):** Search bar, sort bar, responsive card grid (`8px` cards), theme-aware thumbnail duration chips (`4px`), keyboard-accessible quick actions, right-slide `RecordingDrawer` (`420px`) & `DeleteConfirm` (`480px`) over the themed `--scrim` token.
-- **Settings (`SettingsView.tsx`):** `208px` (`min-[720px]:w-52`) left section rail (horizontal scrollable tab bar on compact `<720px`) + centered `560px` reading pane across 8 sections (`First Run`, `Capture`, `Audio`, `Camera`, `Files`, `Modules`, `Shortcuts`, `About` reading `tauri.conf.json` version dynamically). The **Modules** pane (14.1) lists each enabled dynamic-module directory with its parameters as the shared Linear controls — Float/Int → a `--primary` range slider, Bool → the flat `Switch` — reusing existing components/tokens (no new control style, no new color).
-- **Floating HUD (`HudBar.tsx`) & Camera PiP (`CameraPip.tsx`):** The native HUD window backing remains transparent; the HUD bar itself is solid `--bg-surface` with `--border-strong`, live pulse dot, `tabular-nums` timer, Pause/Stop/Flag buttons. `CameraPip` supports optional `circle` or `rounded` frame mask and switches to a `2px` `--rec-red` border while recording.
+The navigation rail is 194px wide and collapses to icons at 820px. Dashboard, Capture, Stream and Library form the upper group. Settings, Starship Control and System Health sit at the foot. Six dashboard shortcuts form two rows of three on desktop. Shortcuts prepare the workspace. Starting a session requires an explicit action.
 
----
+Capture and Stream share the 16:9 letterboxed stage, with independent audio channels underneath and source, preset and task controls alongside. On narrow screens these controls stack. Keep the primary action in the header. A recording belongs to the app across workspace changes.
+
+### 4.3 Utility workspaces
+
+Library displays up to 25 recordings per page in five desktop columns with smaller responsive grids. Settings groups preferences into expandable categories. System Health labels host measurements and encoder diagnostics separately. Starship Control shows observed companion task outcomes. Production streaming destinations require verified receiver playback. Preserve the existing drawers, confirmation dialogs and recording HUD.
 
 ## 5. Accessibility, Motion & Verification Law
 

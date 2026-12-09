@@ -23,8 +23,101 @@ import { Switch } from "../ui/switch";
      * Volume slider fader + Mute button
 */
 
-const WARN_THRESHOLD = 0.35;
 const MINUS_SIX_DB = 0.5;
+/* DESIGN v7.0: vertical LED segment meters. Zone colours follow the
+   existing sky → amber → red meter law (no green in the palette). */
+const LED_SEGMENTS = 22;
+const LED_BRIDGE_SEGMENTS = 40;
+
+function segColor(idx: number, total: number): string {
+  const frac = idx / total;
+  return frac < 0.68 ? "var(--sky)" : frac < 0.86 ? "var(--amber)" : "var(--red)";
+}
+
+function LedTrack({
+  level,
+  label,
+  testId,
+  hotTestId,
+}: {
+  level: number;
+  label: string;
+  testId?: string;
+  hotTestId?: string;
+}) {
+  const lit = Math.round(Math.max(0, Math.min(1, level)) * LED_SEGMENTS);
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div
+        className="flex h-20 w-3.5 flex-col-reverse gap-[2px]"
+        data-testid={testId}
+        aria-hidden="true"
+      >
+        {Array.from({ length: LED_SEGMENTS }, (_, idx) => (
+          <span
+            key={idx}
+            data-testid={idx === LED_SEGMENTS - 1 ? hotTestId : undefined}
+            className="w-full flex-1 rounded-[1px]"
+            style={{ background: idx < lit ? segColor(idx, LED_SEGMENTS) : "var(--bg-track)" }}
+          />
+        ))}
+      </div>
+      <span className="font-mono text-[9px] text-ink-secondary">{label}</span>
+    </div>
+  );
+}
+
+/* v7.0 mix-bus bridge: one horizontal LED bar per input (the existing
+   per-channel peaks) + integrated loudness from recording/stats.
+   Derived display only — no fabricated stereo channels. */
+function MixBusBridge() {
+  const meters = useSspStore((s) => s.audio.meters);
+  const lufs = useSspStore((s) => s.session.stats?.lufs ?? null);
+  const rows = [
+    { label: "MIC", value: meters?.mic.peak ?? 0 },
+    { label: "DESK", value: meters?.desktop.peak ?? 0 },
+  ];
+  const peakDb = toDbfs(Math.max(rows[0].value, rows[1].value));
+  return (
+    <div
+      aria-label="Mix bus levels"
+      className="flex flex-col gap-1.5 rounded-md border border-subtle bg-solid px-3 py-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-label font-medium uppercase tracking-wider text-ink-secondary">
+          Mix bus
+        </span>
+        <span className="font-mono text-label text-ink-secondary">
+          {lufs != null ? `${lufs.toFixed(1)} LUFS integrated` : "— LUFS"} · peak {peakDb}
+        </span>
+      </div>
+      {rows.map((row) => {
+        const lit = Math.round(Math.max(0, Math.min(1, row.value)) * LED_BRIDGE_SEGMENTS);
+        return (
+          <div key={row.label} className="flex items-center gap-2">
+            <span className="w-9 shrink-0 font-mono text-label text-ink-secondary">
+              {row.label}
+            </span>
+            <div className="flex flex-1 gap-[2px]" aria-hidden="true">
+              {Array.from({ length: LED_BRIDGE_SEGMENTS }, (_, idx) => (
+                <span
+                  key={idx}
+                  className="h-2.5 flex-1 rounded-[1px]"
+                  style={{
+                    background: idx < lit ? segColor(idx, LED_BRIDGE_SEGMENTS) : "var(--bg-track)",
+                  }}
+                />
+              ))}
+            </div>
+            <span className="w-16 shrink-0 text-right font-mono text-mono-sm text-ink-secondary">
+              {toDbfs(row.value)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function toDbfs(peak: number): string {
   if (peak <= 0.001) return "-∞ dB";
@@ -37,49 +130,47 @@ export function MeterBar({
   reading,
 }: {
   channel: "mic" | "desktop";
-  reading: { rms: number; peak: number } | null;
+  reading: { rms: number; peak: number; envelope?: [number,number][] } | null;
 }) {
   const peak = Math.max(0, Math.min(1, reading?.peak ?? 0));
-  const hot = Math.max(0, peak - MINUS_SIX_DB);
-  const warm = Math.max(0, Math.min(peak, MINUS_SIX_DB) - WARN_THRESHOLD);
-  const safe = Math.max(0, Math.min(peak, WARN_THRESHOLD));
-  const dbText = toDbfs(peak);
+  const rms = Math.max(0, Math.min(1, reading?.rms ?? 0));
 
   return (
-    <div className="flex flex-col gap-1 w-full">
-      <div className="flex items-center justify-between font-mono text-label text-ink-secondary">
-        <span>-60</span>
-        <span className="text-ink-secondary">-18</span>
-        <span className="text-ink-secondary">-6</span>
-        <span className={cn(hot > 0 ? "font-semibold text-[var(--red-text)]" : "text-ink")}>{dbText}</span>
-      </div>
+    <div
+      className="flex items-start gap-2"
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(peak * 100)}
+      aria-label={`${channel} input level`}
+    >
       <div
-        className="h-2 w-full overflow-hidden rounded-xs border border-subtle bg-[var(--bg-track)]"
-        role="meter"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(peak * 100)}
-        aria-label={`${channel} input level`}
+        className="flex h-20 flex-col justify-between py-0.5 font-mono text-[9px] text-ink-secondary"
+        aria-hidden="true"
       >
-        <div
-          data-testid={`${channel}-meter-fill`}
-          className="flex h-full transition-[width] duration-75"
-          style={{ width: `${peak * 100}%` }}
-        >
-          <div
-            className="h-full bg-[var(--sky)]"
-            style={{ width: `${((safe / (peak || 1)) * 100).toFixed(3)}%` }}
-          />
-          <div
-            className="h-full bg-[var(--amber)]"
-            style={{ width: `${((warm / (peak || 1)) * 100).toFixed(3)}%` }}
-          />
-          <div
-            data-testid={`${channel}-meter-hot`}
-            className="h-full bg-[var(--red)]"
-            style={{ width: `${((hot / (peak || 1)) * 100).toFixed(3)}%` }}
-          />
-        </div>
+        <span>0</span>
+        <span>-12</span>
+        <span>-24</span>
+        <span>-40</span>
+        <span>-60</span>
+      </div>
+      <div className="flex gap-1.5">
+        <LedTrack
+          level={peak}
+          label="PK"
+          testId={`${channel}-meter-fill`}
+          hotTestId={`${channel}-meter-hot`}
+        />
+        <LedTrack level={rms} label="RMS" />
+      </div>
+      <div className="flex flex-col gap-1 pt-1 font-mono text-mono-sm">
+        <span className={peak > MINUS_SIX_DB ? "font-semibold text-[var(--red-text)]" : "text-ink"}>
+          {toDbfs(peak)}
+        </span>
+        <span className="text-ink-secondary">{toDbfs(rms)}</span>
+        {reading?.envelope && <svg viewBox="0 0 32 20" className="h-5 w-12 text-accent" aria-hidden="true">
+          {reading.envelope.map(([lo,hi],i)=><line key={i} x1={2*i+1} x2={2*i+1} y1={10-hi*9} y2={10-lo*9} stroke="currentColor" />)}
+        </svg>}
       </div>
     </div>
   );
@@ -194,9 +285,7 @@ export function DevicePopover({
                 )}
               >
                 <span className="truncate">{opt.label}</span>
-                {selected && (
-                  <Check size={16} className="shrink-0 text-ink" aria-hidden="true" />
-                )}
+                {selected && <Check size={16} className="shrink-0 text-ink" aria-hidden="true" />}
               </button>
             );
           })
@@ -223,7 +312,7 @@ export default function AudioMixerDeck() {
   return (
     <section
       aria-label="Audio Mixer Deck"
-      className="studio-deck rounded-md p-3.5 flex min-w-0 flex-col gap-3 w-full"
+      className="studio-deck rounded-md p-3 flex min-w-0 flex-col gap-2.5 w-full"
     >
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-2.5">
@@ -233,13 +322,13 @@ export default function AudioMixerDeck() {
             48 kHz · 24-bit
           </span>
         </div>
-        <span className="shrink-0 text-label font-medium text-ink-secondary">
-          Mixer
-        </span>
+        <span className="shrink-0 text-label font-medium text-ink-secondary">Mixer</span>
       </div>
 
+      <MixBusBridge />
+
       {/* Channel Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 min-[640px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 min-[640px]:grid-cols-2">
         {/* 1. MIC CHANNEL CARD */}
         {(() => {
           const state = audio.mic;
@@ -323,34 +412,36 @@ export default function AudioMixerDeck() {
                 </button>
               </div>
 
-              {/* Stereo Meter Bar */}
-              <MeterBar channel="mic" reading={audio.meters?.mic ?? null} />
+              {/* Vertical LED meters beside the gain fader (v7.0) */}
+              <div className="flex items-start gap-3">
+                <MeterBar channel="mic" reading={audio.meters?.mic ?? null} />
+                <div className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-label text-ink-secondary font-medium">Gain</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={state.level ?? 80}
+                      aria-label="Mic input gain"
+                      disabled={!state.enabled}
+                      onChange={(e) => void setChannelLevel("mic", Number(e.target.value))}
+                      className="h-1.5 w-full min-w-0 cursor-pointer appearance-none rounded-xs bg-[var(--bg-track)] accent-[var(--primary)] focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+                    />
+                    <span className="w-10 text-right font-mono text-mono-sm text-ink font-medium">
+                      {state.level ?? 80}%
+                    </span>
+                  </div>
 
-              {/* Volume Level Fader Slider */}
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-label text-ink-secondary font-medium">Gain</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={state.level ?? 80}
-                  aria-label="Mic input gain"
-                  disabled={!state.enabled}
-                  onChange={(e) => void setChannelLevel("mic", Number(e.target.value))}
-                  className="h-1.5 w-full min-w-0 cursor-pointer appearance-none rounded-xs bg-[var(--bg-track)] accent-[var(--primary)] focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
-                />
-                <span className="w-10 text-right font-mono text-mono-sm text-ink font-medium">
-                  {state.level ?? 80}%
-                </span>
+                  {/* Silent education hint */}
+                  {state.enabled && isSilent && !controlsDisabled && (
+                    <p className="rounded-xs bg-canvas px-2 py-1 text-label text-ink-secondary border border-subtle">
+                      Speak to test your mic level
+                    </p>
+                  )}
+                </div>
               </div>
-
-              {/* Silent education hint */}
-              {state.enabled && isSilent && !controlsDisabled && (
-                <p className="rounded-xs bg-canvas px-2 py-1 text-label text-ink-secondary border border-subtle">
-                  Speak to test your mic level
-                </p>
-              )}
             </div>
           );
         })()}
@@ -434,26 +525,28 @@ export default function AudioMixerDeck() {
                 </button>
               </div>
 
-              {/* Stereo Meter Bar */}
-              <MeterBar channel="desktop" reading={audio.meters?.desktop ?? null} />
-
-              {/* Volume Level Fader Slider */}
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-label text-ink-secondary font-medium">Gain</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={state.level ?? 70}
-                  aria-label="Desktop input gain"
-                  disabled={!state.enabled}
-                  onChange={(e) => void setChannelLevel("desktop", Number(e.target.value))}
-                  className="h-1.5 w-full min-w-0 cursor-pointer appearance-none rounded-xs bg-[var(--bg-track)] accent-[var(--primary)] focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
-                />
-                <span className="w-10 text-right font-mono text-mono-sm text-ink font-medium">
-                  {state.level ?? 70}%
-                </span>
+              {/* Vertical LED meters beside the gain fader (v7.0) */}
+              <div className="flex items-start gap-3">
+                <MeterBar channel="desktop" reading={audio.meters?.desktop ?? null} />
+                <div className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-label text-ink-secondary font-medium">Gain</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={state.level ?? 70}
+                      aria-label="Desktop input gain"
+                      disabled={!state.enabled}
+                      onChange={(e) => void setChannelLevel("desktop", Number(e.target.value))}
+                      className="h-1.5 w-full min-w-0 cursor-pointer appearance-none rounded-xs bg-[var(--bg-track)] accent-[var(--primary)] focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+                    />
+                    <span className="w-10 text-right font-mono text-mono-sm text-ink font-medium">
+                      {state.level ?? 70}%
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           );

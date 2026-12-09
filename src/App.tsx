@@ -1,9 +1,12 @@
 import { motion, MotionConfig } from "framer-motion";
 import { useEffect } from "react";
 import tauriConf from "../src-tauri/tauri.conf.json";
-import NavBar from "./components/chrome/NavBar";
+import Sidebar from "./components/chrome/Sidebar";
 import ToastHost from "./components/chrome/ToastHost";
+import Dashboard from "./components/chrome/Dashboard";
+import MonitorView from "./components/chrome/MonitorView";
 import RecordView from "./components/record/RecordView";
+import StreamView, { activeBroadcast, useBroadcast } from "./components/record/StreamView";
 import LibraryGrid from "./components/library/LibraryGrid";
 import SettingsView from "./components/settings/SettingsView";
 import FirstRunWizard from "./components/settings/FirstRunWizard";
@@ -14,9 +17,9 @@ import { formatElapsed } from "./lib/format";
 import { MOTION } from "./lib/motion";
 import { useSspStore, type ViewId } from "./lib/store";
 
-/* App shell — TitleBar + NavBar + view router (ARCHITECTURE §2; DESIGN.md v6.0).
-   One scroll owner per surface: Record owns its scroll in <main>;
-   Library and Settings own theirs inside their view root. */
+/* App shell — TitleBar + collapsible Sidebar + view router (ARCHITECTURE §2;
+   DESIGN.md v7.0). One scroll owner per surface: Record owns its scroll in
+   <main>; Library and Settings own theirs inside their view root. */
 
 const enter = {
   initial: { y: MOTION.revealY, opacity: 0 },
@@ -62,7 +65,9 @@ export default function App() {
     void loadFirstRunCompleted();
   }, [loadCapabilities, loadFirstRunCompleted]);
 
+  const recording = useSspStore((s) => s.session.status === "recording");
   const selfScrolling = SELF_SCROLLING_VIEWS.includes(view);
+  const broadcast = useBroadcast(view === "stream");
 
   return (
     <MotionConfig reducedMotion="user">
@@ -72,26 +77,48 @@ export default function App() {
           version={`v${tauriConf.version ?? "0.1.0-beta.1"}`}
           icon={<img src="/logo.png" alt="SSP" className="size-4 object-contain" />}
           recordingIndicator={<RecordingTitleIndicator />}
-        />
-        <NavBar showWindowControls={false} />
-        <main
-          id="main-workspace"
-          role="tabpanel"
-          aria-labelledby={`view-tab-${view}`}
-          className={`min-h-0 min-w-0 flex-1 ${
-            selfScrolling ? "overflow-hidden" : "overflow-y-auto p-3 min-[720px]:p-4"
-          }`}
         >
-          <motion.div key={view} {...enter} className={selfScrolling ? "h-full" : undefined}>
-            {view === "record" ? (
-              <RecordView />
-            ) : view === "library" ? (
-              <LibraryGrid />
-            ) : (
-              <SettingsView />
-            )}
-          </motion.div>
-        </main>
+          {recording && view !== "record" && (
+            <button
+              className="px-2 text-label"
+              onClick={() => void useSspStore.getState().stopRecording()}
+            >
+              Stop &amp; save
+            </button>
+          )}
+          {activeBroadcast(broadcast.status) && view !== "stream" && (
+            <button onClick={() => useSspStore.getState().setView("stream")}>
+              Broadcast · {broadcast.status?.phase}
+            </button>
+          )}
+        </TitleBar>
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <Sidebar />
+          <main
+            id="main-workspace"
+            role="tabpanel"
+            aria-labelledby={`view-tab-${view}`}
+            className={`min-h-0 min-w-0 flex-1 ${
+              selfScrolling ? "overflow-hidden" : "overflow-y-auto p-3 min-[720px]:p-4"
+            }`}
+          >
+            <motion.div key={view} {...enter} className={selfScrolling ? "h-full" : undefined}>
+              {view === "dashboard" ? (
+                <Dashboard />
+              ) : view === "health" || view === "starship" ? (
+                <MonitorView view={view} />
+              ) : view === "stream" ? (
+                <StreamView broadcast={broadcast} />
+              ) : view === "record" ? (
+                <RecordView />
+              ) : view === "library" ? (
+                <LibraryGrid />
+              ) : (
+                <SettingsView />
+              )}
+            </motion.div>
+          </main>
+        </div>
         <ToastHost />
         {firstRunCompleted === false && <FirstRunWizard />}
       </div>

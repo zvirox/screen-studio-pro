@@ -8,7 +8,7 @@ import "./tailwind.css";
 /* §5.9 HUD entry — the recording toolbar's own webview. Deliberately NOT
    the app boot sequence (lib/boot is the MAIN window's contract gate):
    the HUD renders rendered surface only — timer + phase from the tick
-   stream — and mounts no NavBar/views/ToastHost (§6.5's no-double-telling:
+   stream — and mounts no Sidebar/views/ToastHost (§6.5's no-double-telling:
    the main window carries copy; a refused command self-heals through the
    tick phase here). */
 

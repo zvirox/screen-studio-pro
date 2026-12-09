@@ -67,9 +67,11 @@ describe("LibraryGrid (§5.5 / §6.3)", () => {
     useSspStore.setState({ library: EMPTY_LIBRARY });
   });
 
-  it("shows empty state with Go to Record chip", () => {
+  it("shows empty state with Go to Record chip", async () => {
     render(<LibraryGrid />);
-    expect(screen.getByRole("heading", { name: "Nothing recorded yet" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Nothing recorded yet" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Choose a source on the Record tab, then hit Record. Your clips will land here.",
@@ -91,8 +93,15 @@ describe("LibraryGrid (§5.5 / §6.3)", () => {
     fireEvent.change(searchInput, {
       target: { value: "demo" },
     });
-    await vi.waitFor(() => expect(mockLibraryList).toHaveBeenCalledTimes(1));
-    expect(screen.getByText("No recordings match “demo”")).toHaveClass("wrap-anywhere");
+    await vi.waitFor(() =>
+      expect(mockLibraryList).toHaveBeenLastCalledWith(
+        50,
+        0,
+        { search: "demo" },
+        { field: "created_at", direction: "desc" },
+      ),
+    );
+    expect(await screen.findByText("No recordings match “demo”")).toHaveClass("wrap-anywhere");
     expect(screen.getByRole("button", { name: /Clear search/ })).toBeInTheDocument();
   });
 
