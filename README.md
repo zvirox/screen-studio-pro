@@ -68,7 +68,7 @@
 <br />
 
 <p align="center">
-  <img src=".github/assets/screenshots/hero-preview.svg" alt="Screen Studio Pro main capture workspace preview placeholder" width="100%" />
+  <img src="docs/screenshots/record-dark.jpeg" alt="Screen Studio Pro dashboard (DESIGN v7.6 featured cards)" width="100%" />
   <br />
   <sub><b>Screenshot placeholder.</b> Main Screen Studio Pro studio showing PipeWire monitor selection, webcam PiP, and live audio meters.</sub>
 </p>

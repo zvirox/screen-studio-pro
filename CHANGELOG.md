@@ -4,6 +4,27 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- **Native PipeWire microphone capture (2026-12-10):** mic capture migrated from CPAL to PipeWire (CPAL's in-process stream never delivered a callback on PipeWire systems; standalone replicas captured fine). Stale saved mic selections fall back to the system default source with a warning instead of silence. `cpal` dependency removed. Live-verified: first callback fires, meters and takes carry real signal.
+- **Device-collision guard no longer fails the take (2026-12-10):** when mic and desktop device ids collide, the desktop leg previously hard-errored resolving the mic's wire id as a sink. It now follows the default sink at zero gain (desktop muted, `collisionMuted: true` in `audio_json`, intake continues).
+- **Replay buffer + HUD (2026-12-10):** HUD now seeds capture settings at boot (Save-replay button renders); replay mux sorts/rebases/clamps packet order instead of dying on non-monotonic DTS.
+- **Long-take latency overflow (2026-12-10):** CTS stamped in the wall domain at dequeue; latency meter sums saturate (worker panicked at ~3 min on u64 sums before).
+- **720p scaling on VAAPI (2026-12-10):** first-frame size-mismatch rejection removed (scaler converts); scaled presets no longer fail `stream_lost` on the hardware path.
+- **Hotkeys (2026-12-10):** portal triggers translate `Super+`→`Meta+` at bind time; listener reconnect loop after session resets. Bridge `start_recording` reuses a live preview session instead of `portal.busy`.
+
+### Added
+
+- **Empirical encoder benchmark (12.3):** `autoconfig_recommend` now prefers the measured-fastest backend (real 720p throughput) with the capability recommendation as fallback.
+- **Latency assertion (12.2):** monotonic CTS≤FER≤FERC≤PIR check + violation counter in the meter.
+- **IEC square-law fader taper:** `channel_gain` = (level/100)² (documented in API §2.2).
+- **Ducker transition logging (debug):** sidechain engagement is now visible in logs (`SSP_LOG_LEVEL=debug`).
+
+### Verified live (KDE host, 2026-12-10)
+
+- 11.3 ducking: 10.8 dB settled duck vs 0.3 dB control. 11.4 collision: desktop muted, `collisionMuted:true`. 11.4 loudness: inter-sample true-peak +3.10 dB detected (theory +3.01 dB); integrated LUFS ≈ theory.
+- Docs: `FEATURES.md` refreshed to beta-track scope; `docs/screenshots/` recaptured on DESIGN v7.6 (dark + light); README hero now a real screenshot.
+
 ## [0.1.0-beta.10] - 2026-12-09
 
 ### Fixed
