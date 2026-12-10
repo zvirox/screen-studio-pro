@@ -240,8 +240,14 @@ async fn dispatch_tool(
         }
         #[cfg(feature = "encode")]
         "ssp.capture.start_recording" => {
-            let selected =
-                crate::ipc::commands::select_source("monitor", None, app.clone()).await?;
+            // Reuse an already-live preview/select session instead of
+            // re-selecting: the single-session slot (§2.1) would answer
+            // portal.busy, while app_state::Start binds to the active
+            // source by id below (live finding 2026-12-10).
+            let selected = match app.state::<crate::capture::CaptureHandle>().active_info() {
+                Some(active) => serde_json::json!({ "sourceId": active.source_id }),
+                None => crate::ipc::commands::select_source("monitor", None, app.clone()).await?,
+            };
             let source_id = selected
                 .get("sourceId")
                 .and_then(Value::as_str)

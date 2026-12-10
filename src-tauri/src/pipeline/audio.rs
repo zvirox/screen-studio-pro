@@ -75,7 +75,15 @@ pub fn build_audio_plan(
             channel: AudioChannel::Desktop,
             enabled: true,
             muted: desktop_muted,
-            device_id: audio.desktop_device_id.clone(),
+            // 11.4: on a collision the pinned id names the MIC's node —
+            // resolving it on the desktop leg (`resolve_sink_node`)
+            // would fail the whole take instead of muting. Follow the
+            // default sink instead; the gain below stays 0 (muted).
+            device_id: if collision {
+                None
+            } else {
+                audio.desktop_device_id.clone()
+            },
             level: audio.desktop_level,
             noise_suppression: false,
         };
@@ -445,7 +453,7 @@ fn measure_post_gain(gain: f32, samples: &[f32]) -> MeterReading {
 }
 
 /// One channel in the pre-mix fold: the ring its producer feeds, the
-/// linear gain (level/100) snapshotted from Settings at recording_start,
+/// IEC-tapered gain (`channel_gain` law) snapshotted from Settings at recording_start,
 /// and which wire channel it is (2.2 meter payload keys).
 #[derive(Clone)]
 pub struct MixSource {
@@ -600,6 +608,32 @@ mod mix_tests {
             source_id: source_id.into(),
             track_index,
         }
+    }
+
+    #[test]
+    fn ducker_attenuates_desktop_while_mic_is_loud() {
+        let mic_ring = Arc::new(AudioRing::new(1 << 16));
+        let desk_ring = Arc::new(AudioRing::new(1 << 16));
+        desk_ring.try_push(&frames(&vec![0.4; 8192]));
+        mic_ring.try_push(&frames(&vec![0.5; 8192]));
+        let sources = vec![
+            source(mic_ring.clone(), 1.0, AudioChannel::Mic),
+            source(desk_ring.clone(), 1.0, AudioChannel::Desktop),
+        ];
+        let mut ducker = crate::pipeline::ducking::Ducker::new();
+        let mut last_rms = 0.0f32;
+        for _ in 0..16 {
+            let pass = mix_rings_ducked(&sources, 1024, Some(&mut ducker));
+            desk_ring.try_push(&frames(&vec![0.4; 1024]));
+            mic_ring.try_push(&frames(&vec![0.5; 1024]));
+            last_rms = root_mean_square(&pass.samples);
+        }
+        // Settled ducked mix ≈ mic 0.5 + desktop 0.4×0.25 ≈ 0.6; the
+        // unducked sum would be ≈0.9.
+        assert!(
+            last_rms < 0.75,
+            "ducked mix RMS {last_rms} should be well under the 0.9 unducked sum"
+        );
     }
 
     // `devices_collide` is encode-gated (it feeds the encode-only mixer);

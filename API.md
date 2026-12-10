@@ -179,7 +179,7 @@ _(Task 1.1 note: `monitor` is live; `window` is live since M2 (task 3.1); `regio
 #### `cmd://audio_set_channel`
 
 - **Method:** command · **PRD:** M4 · **DB:** — · **Flag:** ⚠ (persisted via `settings_set`, not DB row)
-- **Purpose:** enable/mute a channel, pick device, set level (0–100).
+- **Purpose:** enable/mute a channel, pick device, set level (0–100). Level maps through the IEC 60268-18-style square-law fader taper (`gain = (level/100)²`; 50 = −12 dB, 100 = unity).
 - Body: `{ "channel": "mic", "enabled": true, "muted": false, "deviceId": "mic_blue-snowball", "level": 80 }`
 - **200:** `{ "ok": true }` · **Errors:** `settings.invalid_value` · `pipewire.audio_device_gone` (a concrete `deviceId` checked against the live system before persisting; `deviceId: null` = clear to the system default, no check) · `pipewire.audio_enum_failed`
 

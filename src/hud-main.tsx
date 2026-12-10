@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import HudBar from "./components/huds/HudBar";
 import { listenEvent } from "./lib/events";
+import { settingsGet } from "./lib/ipc";
 import { useSspStore } from "./lib/store";
 import "./tailwind.css";
 
@@ -36,6 +37,21 @@ void Promise.all([listenEvent("recording/tick", useSspStore.getState().onTick)])
   }
   unlistens.push(...fns);
 });
+
+/* The replay button gates on settings.capture.replayEnabled, which the
+   tick-only boot above never loads — seed the capture slice so the HUD
+   matches the take's configuration (live finding 2026-12-10: button
+   never rendered with replay armed). Failure stays silent: pause/stop
+   keep working and the button simply stays hidden. */
+void settingsGet("capture")
+  .then((capture) => {
+    if (!disposed) {
+      useSspStore.setState((s) => ({ settings: { ...s.settings, capture } }));
+    }
+  })
+  .catch(() => {
+    // Minimal HUD by design; see above.
+  });
 
 void window.addEventListener("unload", () => {
   disposed = true;

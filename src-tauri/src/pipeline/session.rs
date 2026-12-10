@@ -241,10 +241,12 @@ fn run_audio_worker(
     let mut limiters: Vec<crate::pipeline::ducking::FeedbackLimiter> = (0..track_count)
         .map(|_| crate::pipeline::ducking::FeedbackLimiter::new())
         .collect();
+    tracing::info!(ducking, track_count, "audio worker plan");
     // 11.4: loudness/true-peak of the program (all tracks' mono downmix).
     let mut loudness_meter = crate::pipeline::loudness::LoudnessMeter::new();
     let mut loudness_tick: u32 = 0;
     let mut anchor: Option<i64> = None;
+    let mut next_dry_pad: Option<Instant> = None;
     let mut reported_gone = [false; 2];
     let mut meter_gate = Throttle::new(METERS_PERIOD);
     let mut state: [(MeterReading, Option<Instant>); 2] =
@@ -346,10 +348,6 @@ fn run_audio_worker(
             }
             accum[ti].extend_from_slice(&pass.samples);
         }
-        if !produced {
-            std::thread::sleep(IDLE_POLL);
-            continue;
-        }
         if anchor.is_none() {
             let content_wall = wall_us();
             let deadline = Instant::now() + AUDIO_ANCHOR_WAIT;
@@ -370,6 +368,34 @@ fn run_audio_worker(
                 Some(base) if base != 0 => content_wall.saturating_sub(base) as i64,
                 _ => 0,
             });
+        }
+        if !produced {
+            // Wholly dry take (live finding 2026-12-10): every producer is
+            // silent/dead, so nothing reaches the encode loop and the
+            // audio stream carries zero packets. Emit one silent chunk
+            // per track on the chunk clock instead — present-but-silent
+            // is the pad law's promise.
+            let now = Instant::now();
+            if next_dry_pad.is_some_and(|t| now < t) {
+                std::thread::sleep(IDLE_POLL);
+                continue;
+            }
+            for acc in &mut accum {
+                if acc.len() < chunk_samples {
+                    acc.resize(chunk_samples, 0.0);
+                }
+            }
+            next_dry_pad = Some(now + Duration::from_secs_f32(chunk_samples as f32 / 48_000.0));
+        } else {
+            // Lagging-track pad: a dry track keeps chunk-step with the
+            // producing tracks (one silent chunk per pass while behind);
+            // pts by chunk index below keeps A/V sync on the anchor.
+            let max_index = chunk_index.iter().max().copied().unwrap_or(0);
+            for (ti, acc) in accum.iter_mut().enumerate() {
+                if chunk_index[ti] < max_index && acc.len() < chunk_samples {
+                    acc.resize(chunk_samples, 0.0);
+                }
+            }
         }
         // Encode every ready chunk across all tracks, then emit the pass's
         // packets in ONE batch sorted by pts. All tracks share the anchor
@@ -884,7 +910,7 @@ impl RecordingHandle {
         let video = buf.video().cloned().ok_or_else(|| {
             CoreError::disk("disk.write_failed", false, "No replay is buffered yet.")
         })?;
-        let packets = buf.drain();
+        let packets = crate::pipeline::replay::mux_order(buf.drain());
         drop(buf);
         if packets.is_empty() {
             return Err(CoreError::disk(
@@ -2047,6 +2073,12 @@ fn capture_take(
                 frame.pts_us = rel;
                 // The encoder's cost is a meter (API §3 `encodeTimeMs`) —
                 // the muxer's cost is not part of the payload.
+                // 12.2: stamp CTS in the wall domain at dequeue. The
+                // frame's own pts is recording-relative (a different clock
+                // domain); mixing domains made total_us ≈ epoch µs per
+                // packet and overflowed the meter sums on long takes
+                // (live finding 2026-12-10: worker panic at ~3 min).
+                let cts_us = wall_us();
                 let encode_started = Instant::now();
                 let fer_us = wall_us();
                 let mut packets = encoder.encode(&frame)?;
@@ -2056,7 +2088,7 @@ fn capture_take(
                 let ferc_us = wall_us();
                 for packet in &mut packets {
                     packet.latency = crate::pipeline::latency::LatencyTrace {
-                        cts_us: frame.pts_us,
+                        cts_us,
                         fer_us,
                         ferc_us,
                         pir_us: ferc_us,
@@ -3414,10 +3446,15 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
             )
             .expect("recording starts");
 
-        // A frame whose size does not match the opened encoder is a
-        // mid-take renegotiation (encode/sw_x264.rs) → pipewire.stream_lost.
+        // A mid-take size change is a renegotiation → pipewire.stream_lost.
+        // (A mismatched FIRST frame now scales instead — 13.1 preset
+        // downscale — so the fault must land after a matching frame.)
         assert!(matches!(
-            bus.try_push(synthetic_frame_dims(0, 0, W * 2, H * 2)),
+            bus.try_push(synthetic_frame(0, 0)),
+            crate::pipeline::Push::Pushed
+        ));
+        assert!(matches!(
+            bus.try_push(synthetic_frame_dims(1, 16_666, W * 2, H * 2)),
             crate::pipeline::Push::Pushed
         ));
 
@@ -3570,12 +3607,11 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
     /// 11.1: a take with `audio_tracks` mapping mic→0 and desktop→1 probes
     /// THREE streams — video + two independent AAC tracks. Default (empty
     /// map) stays the single mixed track the test above pins.
-    // IGNORED (11.1 emission gate): the parent emits N per-track AAC streams
-    // and the child now uses av_interleaved_write_frame + audio dts=pts (the
-    // single-track take stays green), but a 2-track take still trips
-    // libavformat "non-monotonic dts in stream 1" — a residual per-stream
-    // ordering edge in the multi-track drain. The default single-track path
-    // is unaffected. Fixing the residual is the remaining 11.1 step.
+    // Live-proven 2026-12-10 (installed beta.10, MP4 container): discrete
+    // mic/desktop tracks finalize clean and probe as video + 2 AAC. The
+    // earlier "non-monotonic dts in stream 1" libavformat warnings may
+    // still print during this in-process take; they are warnings only —
+    // the probed stream layout below is the assertion.
     #[test]
     fn audio_take_two_tracks_probes_three_streams() {
         let handle = RecordingHandle::new();
@@ -3678,6 +3714,128 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
             assert_eq!(streams[2]["codec_name"], "aac");
         } else {
             eprintln!("ffprobe unavailable — multitrack probe skipped");
+        }
+    }
+
+    /// 11.x dry-track pad (live finding 2026-12-10): with only the desktop
+    /// ring fed, the mic track must still EMIT silent packets — a dry
+    /// track previously carried zero packets end-to-end (empty stream).
+    #[test]
+    fn dry_mic_track_still_emits_silent_packets() {
+        let handle = RecordingHandle::new();
+        let bus = Arc::new(FrameBus::new(8));
+        let dir = tempfile::tempdir().expect("tmp dir");
+        let sink = TestSink::new();
+        let ring_mic = Arc::new(crate::pipeline::AudioRing::new(
+            crate::pipeline::audio::DEFAULT_RING_CAPACITY,
+        ));
+        let ring_desktop = Arc::new(crate::pipeline::AudioRing::new(
+            crate::pipeline::audio::DEFAULT_RING_CAPACITY,
+        ));
+        let plan = AudioPlan {
+            producers: Vec::new(),
+            channels: vec![
+                crate::pipeline::audio::MixSource {
+                    ring: ring_mic.clone(),
+                    gain: 1.0,
+                    channel: crate::capture::audio::AudioChannel::Mic,
+                },
+                crate::pipeline::audio::MixSource {
+                    ring: ring_desktop.clone(),
+                    gain: 0.5,
+                    channel: crate::capture::audio::AudioChannel::Desktop,
+                },
+            ],
+            row_note: None,
+            audio_tracks: vec![
+                crate::settings::AudioChannelMap {
+                    source_id: "mic".into(),
+                    track_index: 0,
+                },
+                crate::settings::AudioChannelMap {
+                    source_id: "desktop".into(),
+                    track_index: 1,
+                },
+            ],
+            ducking: false,
+        };
+        let info = handle
+            .start(
+                bus.clone(),
+                (W, H),
+                dir.path(),
+                "drymic",
+                "mkv",
+                sink.clone(),
+                Some(plan),
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("recording starts");
+        let keep = Arc::new(AtomicBool::new(true));
+        let video_producer = {
+            let bus = bus.clone();
+            let keep = keep.clone();
+            std::thread::spawn(move || {
+                let mut n = 0u64;
+                while keep.load(Ordering::Acquire) {
+                    match bus.try_push(synthetic_frame(n % 1_000, wall_us())) {
+                        crate::pipeline::Push::Pushed => {}
+                        crate::pipeline::Push::Full(_) => bus.mark_dropped(),
+                    }
+                    n += 1;
+                    std::thread::sleep(Duration::from_millis(16));
+                }
+            })
+        };
+        // NOTE: ring_mic is deliberately NEVER fed (dead/dry device).
+        let feeder_desktop = {
+            let keep = keep.clone();
+            std::thread::spawn(move || {
+                let window = [0.2f32; 960];
+                while keep.load(Ordering::Acquire) {
+                    let started = Instant::now();
+                    let _ = ring_desktop.try_push(&window);
+                    std::thread::sleep(Duration::from_millis(20).saturating_sub(started.elapsed()));
+                }
+            })
+        };
+        std::thread::sleep(Duration::from_millis(900));
+        let outcome = handle
+            .stop(&info.recording_id)
+            .expect("accepted")
+            .expect("clean take with audio");
+        keep.store(false, Ordering::Release);
+        video_producer.join().expect("video producer");
+        feeder_desktop.join().expect("desktop feeder");
+        assert!(sink.errors().is_empty(), "healthy take, no error events");
+        if let Some(report) = ffprobe_json(&outcome.path) {
+            let streams = report["streams"].as_array().expect("streams");
+            assert_eq!(streams.len(), 3, "video + two discrete AAC tracks");
+            // Packet-level: the dry mic track (stream 1) must carry
+            // silent packets, not an empty stream.
+            let out = probe_command()
+                .args([
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "1",
+                    "-show_packets",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(&outcome.path)
+                .output()
+                .expect("ffprobe runs");
+            let packets = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| !l.is_empty())
+                .count();
+            assert!(packets > 0, "dry mic track emitted {packets} packets");
+        } else {
+            eprintln!("ffprobe unavailable — dry-track probe skipped");
         }
     }
 
@@ -3971,8 +4129,14 @@ pub static ssp_module_api: Api = Api { abi_version: 1, init: None, process: Some
                 None,
             )
             .expect("recording starts");
+        // Matching first frame, then a mid-take resize (13.1: only the
+        // resize is stream_lost; a mismatched first frame scales).
         assert!(matches!(
-            bus.try_push(synthetic_frame_dims(0, 0, W * 2, H * 2)),
+            bus.try_push(synthetic_frame(0, 0)),
+            crate::pipeline::Push::Pushed
+        ));
+        assert!(matches!(
+            bus.try_push(synthetic_frame_dims(1, 16_666, W * 2, H * 2)),
             crate::pipeline::Push::Pushed
         ));
 

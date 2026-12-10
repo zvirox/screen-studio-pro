@@ -107,6 +107,25 @@ async fn on_activated(app: tauri::AppHandle, shortcut_id: &str) {
     }
 }
 
+/// Portal-facing trigger translation (live finding 2026-12-10): the wire
+/// combo format is `Super+…` (API §2.7), but KDE's portal backend expects
+/// the Qt-style `Meta+…` spelling — handed `Super+…` it shows the binding
+/// as None and grants it unbound. Settings/UI keep the `Super+` spelling;
+/// only the portal preferred trigger is translated.
+fn portal_trigger(combo: &str) -> String {
+    combo
+        .split('+')
+        .map(|segment| {
+            if segment.eq_ignore_ascii_case("Super") {
+                "Meta"
+            } else {
+                segment
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
 impl ShortcutService {
     /// (Re)bind the portal session. Returns `{ granted, denied }` wire ids.
     /// Any previous session is closed first (rebind-on-apply law).
@@ -129,10 +148,17 @@ impl ShortcutService {
             .await
             .map_err(portal_error("global shortcuts session creation"))?;
 
+        // Kept alive until after bind_shortcuts: preferred_trigger borrows.
+        let triggers: Vec<String> = bindings
+            .iter()
+            .map(|(_, combo)| portal_trigger(combo))
+            .collect();
         let requested: Vec<NewShortcut> = bindings
             .iter()
-            .map(|(action, combo)| {
-                NewShortcut::new(action.as_str(), action.as_str()).preferred_trigger(combo.as_str())
+            .zip(&triggers)
+            .map(|((action, _), trigger)| {
+                NewShortcut::new(action.as_str(), action.as_str())
+                    .preferred_trigger(trigger.as_str())
             })
             .collect();
         let request = proxy
@@ -154,24 +180,33 @@ impl ShortcutService {
 
         let listen_app = app.clone();
         let task = tauri::async_runtime::spawn(async move {
-            // Fresh proxy for the listener (GlobalShortcuts is not Clone);
+            // Fresh proxy per attempt (GlobalShortcuts is not Clone);
             // Activated is an interface signal, visible on any proxy.
-            let listen_proxy = match GlobalShortcuts::new().await {
-                Ok(p) => p,
-                Err(err) => {
-                    tracing::warn!(error = %err, "global shortcuts listener proxy failed");
-                    return;
+            // The loop reconnects when the stream ends: a silently dead
+            // listener reads as "hotkeys stopped working" (live finding
+            // 2026-12-10 — second press produced no signal).
+            loop {
+                let listen_proxy = match GlobalShortcuts::new().await {
+                    Ok(p) => p,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "global shortcuts listener proxy failed");
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        continue;
+                    }
+                };
+                let mut stream = match listen_proxy.receive_activated().await {
+                    Ok(stream) => stream,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "global shortcuts activation stream failed");
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        continue;
+                    }
+                };
+                while let Some(activated) = stream.next().await {
+                    on_activated(listen_app.clone(), activated.shortcut_id()).await;
                 }
-            };
-            let mut stream = match listen_proxy.receive_activated().await {
-                Ok(stream) => stream,
-                Err(err) => {
-                    tracing::warn!(error = %err, "global shortcuts activation stream failed");
-                    return;
-                }
-            };
-            while let Some(activated) = stream.next().await {
-                on_activated(listen_app.clone(), activated.shortcut_id()).await;
+                tracing::warn!("global shortcut activation stream ended; reconnecting");
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             }
         });
 
@@ -220,5 +255,16 @@ mod tests {
             activation_action("bogus", Some("rec_1"), false, false),
             None
         );
+    }
+
+    #[test]
+    fn portal_trigger_translates_super_to_meta() {
+        // KDE portal backend spelling (live finding 2026-12-10).
+        assert_eq!(portal_trigger("Super+Shift+R"), "Meta+Shift+R");
+        assert_eq!(portal_trigger("Super+Shift+P"), "Meta+Shift+P");
+        assert_eq!(portal_trigger("super+shift+s"), "Meta+shift+s");
+        // Non-Super combos pass through untouched.
+        assert_eq!(portal_trigger("Ctrl+Alt+R"), "Ctrl+Alt+R");
+        assert_eq!(portal_trigger("Shift+F5"), "Shift+F5");
     }
 }

@@ -202,11 +202,24 @@ pub fn autoconfig_recommend() -> AutoConfigRecommendation {
             (false, false)
         }
     };
-    let r = crate::pipeline::autoconfig::recommend(vaapi, nvenc);
+    let capability = crate::pipeline::autoconfig::recommend(vaapi, nvenc);
+    // 12.3: prefer the measured-fastest encoder when the empirical
+    // benchmark produced samples; the capability pick stays the fallback
+    // (and still decides the preset tier).
+    #[cfg(feature = "encode")]
+    if let Some(fastest) = crate::pipeline::autoconfig::pick_fastest(
+        &crate::pipeline::autoconfig::benchmark_encoders(),
+    ) {
+        return AutoConfigRecommendation {
+            encoder: fastest,
+            preset_id: capability.preset_id,
+            reason: "Measured fastest encoder (first-run benchmark)".into(),
+        };
+    }
     AutoConfigRecommendation {
-        encoder: r.encoder,
-        preset_id: r.preset_id,
-        reason: r.reason,
+        encoder: capability.encoder,
+        preset_id: capability.preset_id,
+        reason: capability.reason,
     }
 }
 
@@ -790,7 +803,7 @@ pub fn camera_preview(
 
 /* ---------- audio devices (API §2.2, task 2.1) ---------- */
 
-/// `cmd://audio_list_devices` — cpal mics + PipeWire sink outputs with
+/// `cmd://audio_list_devices` — PipeWire mics + sink outputs with
 /// defaults marked. Flag ⚠ (API §2.2): devices are system state — the
 /// reply is a snapshot; callers re-list after plugging/unplugging.
 /// Enumeration failures are typed `pipewire.audio_enum_failed` (§1).

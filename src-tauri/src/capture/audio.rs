@@ -1,5 +1,5 @@
-//! Audio capture — PLAN 2.1 (PRD M4): mic via cpal, desktop audio via a
-//! direct PipeWire capture stream on the default sink monitor, mixed into
+//! Audio capture — PLAN 2.1 (PRD M4): mic + desktop audio via direct
+//! PipeWire capture streams on the default sink monitor, mixed into
 //! one AAC stream in the recording.
 //!
 //! Contracts implemented here:
@@ -24,7 +24,6 @@ view consumes them; the `#![allow(dead_code)]` covers exactly these. */
 
 use crate::pipeline::AudioRing;
 use crate::util::error::CoreError;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use pipewire as pw;
 use serde::Serialize;
 use std::sync::Arc;
@@ -109,10 +108,13 @@ pub struct AudioDeviceInfo {
 /// interleaved stereo at [`SAMPLE_RATE`].
 pub type Contribution<'a> = (f32, &'a [f32]);
 
-/// level (0–100) → linear gain (0.0–1.0). Linear, not perceptual: the
-/// laws allow a single mapping and the M10 UI documents "100 = full".
+/// level (0–100) → gain via the IEC 60268-18-style fader taper (11.3):
+/// square law, so the top of the throw stays finely adjustable and the
+/// bottom resolves smoothly. Endpoints are preserved (0 → silence,
+/// 100 → unity); 50 → 0.25 (−12 dB), 10 → 0.01 (−40 dB).
 pub fn channel_gain(level: u8) -> f32 {
-    f32::from(level.min(100)) / 100.0
+    let p = f32::from(level.min(100)) / 100.0;
+    p * p
 }
 
 /// The mix law: sum every contribution sample-wise, clip at 0 dBFS.
@@ -254,41 +256,22 @@ fn audio_enum_failed(cause: &'static str) -> CoreError {
     )
 }
 
-/// Mic enumeration via the default cpal host (ALSA — through the
-/// PipeWire ALSA bridge on a Wayland desktop; names are ALSA-shaped: a
-/// known deviation, recorded in the PLAN ledger).
+/// Mic enumeration via the LOCAL PipeWire graph (native capture path —
+/// the CPAL/ALSA listing was retired 2026-12-10, see `start_mic`). Wire
+/// ids slug from the node description (uniform sink shape); no row is
+/// flagged default — an absent deviceId already means "follow the
+/// default source", the same honest omission as sinks.
 pub fn list_mics() -> Result<Vec<AudioDeviceInfo>, CoreError> {
-    let host = cpal::default_host();
-    let default_device = host.default_input_device();
-    let mut devs: Vec<AudioDeviceInfo> = Vec::new();
-    let Ok(iter) = host.input_devices() else {
-        return Err(audio_enum_failed(
-            "the cpal host could not list input devices",
-        ));
-    };
-    for (ordinal, device) in iter.enumerate() {
-        let Ok(desc) = device.description() else {
-            // Undescribable device = unaddressable wire row; skip rather
-            // than render something the seam cannot reopen.
-            continue;
-        };
-        let name = desc.name().to_owned();
-        let id = device_id("mic", &name, ordinal);
-        if devs.iter().any(|d| d.id == id) {
-            // Duplicate label collision (the same card exposed twice) —
-            // keep the first stable id only.
-            continue;
-        }
-        // Device: PartialEq — the default check is structural, never
-        // name-des peeled (two "Blue Snowball"s stay distinguishable).
-        let is_default = default_device.as_ref() == Some(&device);
-        devs.push(AudioDeviceInfo {
-            id,
-            label: name,
-            is_default,
-        });
-    }
-    Ok(devs)
+    let nodes = pw_source_nodes()?;
+    Ok(nodes
+        .into_iter()
+        .enumerate()
+        .map(|(ordinal, node)| AudioDeviceInfo {
+            id: device_id("mic", &node.description, ordinal),
+            label: node.description,
+            is_default: false,
+        })
+        .collect())
 }
 
 /// One PipeWire sink node, as seen on the local graph.
@@ -298,11 +281,20 @@ struct SinkNode {
     description: String,
 }
 
-/// Round-trips the LOCAL PipeWire graph registry and collects every
-/// `media.class == "Audio/Sink"` node, in node-id order. Bounded: a 3 s
-/// wall-clock deadline (a wedged graph must never hang a device list or
-/// a recording start) — partial results are honest results.
-fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
+/// One PipeWire node (sink or source), as seen on the local graph.
+#[derive(Clone)]
+struct PwNode {
+    node_id: u32,
+    name: String,
+    description: String,
+}
+
+/// Round-trips the LOCAL PipeWire graph registry and collects every node
+/// of `media_class`, in node-id order (monitors excluded on request).
+/// Bounded: a 3 s wall-clock deadline (a wedged graph must never hang a
+/// device list or a recording start) — partial results are honest results.
+fn pw_nodes_in_class(media_class: &str, exclude_monitors: bool) -> Result<Vec<PwNode>, CoreError> {
+    let media_class = media_class.to_string();
     pw::init();
     let Ok(mainloop) = pw::main_loop::MainLoopRc::new(None) else {
         return Err(audio_enum_failed("the PipeWire main loop could not start"));
@@ -317,10 +309,10 @@ fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
         return Err(audio_enum_failed("the PipeWire registry is unavailable"));
     };
 
-    let sinks: Arc<std::sync::Mutex<Vec<SinkNode>>> = Arc::default();
+    let nodes: Arc<std::sync::Mutex<Vec<PwNode>>> = Arc::default();
     let done = Arc::new(AtomicBool::new(false));
 
-    let sinks_for_listener = sinks.clone();
+    let nodes_for_listener = nodes.clone();
     let registry_listener = registry
         .add_listener_local()
         .global(move |global| {
@@ -330,7 +322,11 @@ fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
             let Some(props) = global.props.as_ref() else {
                 return;
             };
-            if props.get("media.class") != Some("Audio/Sink") {
+            if props.get("media.class") != Some(media_class.as_str()) {
+                return;
+            }
+            let name = props.get("node.name").unwrap_or("").to_owned();
+            if exclude_monitors && name.ends_with(".monitor") {
                 return;
             }
             let description = props
@@ -338,11 +334,12 @@ fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
                 .or_else(|| props.get("node.name"))
                 .unwrap_or("")
                 .to_owned();
-            sinks_for_listener
+            nodes_for_listener
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .push(SinkNode {
+                .push(PwNode {
                     node_id: global.id,
+                    name,
                     description,
                 });
         })
@@ -373,7 +370,7 @@ fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !done.load(Ordering::Acquire) {
         if Instant::now() >= deadline {
-            tracing::warn!("pipewire sink enumeration timed out (partial list)");
+            tracing::warn!("pipewire node enumeration timed out (partial list)");
             break;
         }
         mainloop
@@ -389,10 +386,26 @@ fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
     drop(context);
     drop(mainloop);
 
-    let mut nodes = sinks.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let mut nodes = nodes.lock().unwrap_or_else(|p| p.into_inner()).clone();
     nodes.sort_by_key(|node| node.node_id);
     nodes.dedup_by(|a, b| a.node_id == b.node_id);
     Ok(nodes)
+}
+
+fn pw_sink_nodes() -> Result<Vec<SinkNode>, CoreError> {
+    pw_nodes_in_class("Audio/Sink", false).map(|nodes| {
+        nodes
+            .into_iter()
+            .map(|node| SinkNode {
+                node_id: node.node_id,
+                description: node.description,
+            })
+            .collect()
+    })
+}
+
+fn pw_source_nodes() -> Result<Vec<PwNode>, CoreError> {
+    pw_nodes_in_class("Audio/Source", true)
 }
 
 /// The API §2.2 `desktop` rows: wire ids are slugged from the human
@@ -443,6 +456,18 @@ fn resolve_sink_node(wire_id: &str) -> Result<u32, CoreError> {
                 "The chosen output device is gone. Pick another in Audio settings.",
             )
         })
+}
+
+/// Resolves a persisted mic wire id to its live PipeWire node number.
+/// `None` = follow the default source (also the migration path for
+/// pre-native CPAL wire ids, which never match a PW description slug).
+fn resolve_mic_node(wire_id: &str) -> Option<u32> {
+    let nodes = pw_source_nodes().ok()?;
+    nodes
+        .iter()
+        .enumerate()
+        .find(|(ordinal, node)| device_id("mic", &node.description, *ordinal) == wire_id)
+        .map(|(_, node)| node.node_id)
 }
 
 /* ---------- producers ---------- */
@@ -497,142 +522,50 @@ fn convert_and_push(ring: &AudioRing, interleaved: &[f32], channels: usize, src_
     let _ = ring.try_push(&converted);
 }
 
-/// Finds a cpal input device by the SAME wire id scheme `list_mics`
-/// hands out (scan order = the shared ordinal contract).
-fn find_mic_device(host: &cpal::Host, wire_id: &str) -> Option<cpal::Device> {
-    let iter = host.input_devices().ok()?;
-    for (ordinal, device) in iter.enumerate() {
-        let Ok(desc) = device.description() else {
-            continue;
-        };
-        if device_id("mic", desc.name(), ordinal) == wire_id {
-            return Some(device);
-        }
-    }
-    None
-}
-
-/// Spawns the MIC producer (cpal): an f32 input stream on the chosen
-/// device (or the system default) pushing fold+resample windows onto
-/// the ring. Blocks on a bounded start handshake so `recording_start`
-/// fails fast and typed instead of recording dead air forever.
+/// Spawns the MIC producer (native PipeWire): a capture stream on the
+/// selected source node (or the system default source when unpinned) —
+/// mirrors `start_desktop`. The CPAL/ALSA path was retired 2026-12-10:
+/// inside the app its stream never delivered a single callback on
+/// PipeWire systems (correct device selected/linked, zero callbacks —
+/// a standalone CPAL replica with identical config captured fine),
+/// while the native desktop leg in the same process works.
 pub fn start_mic(
     config: &ChannelConfig,
     ring: Arc<AudioRing>,
     on_lost: OnLost,
 ) -> Result<AudioProducer, CoreError> {
+    let node_id = match &config.device_id {
+        Some(id) => {
+            let resolved = resolve_mic_node(id);
+            if resolved.is_none() {
+                // Includes pre-migration CPAL wire ids: follow the
+                // default source instead of failing the take over a
+                // stale persisted selection (live finding 2026-12-10).
+                tracing::warn!(device = %id, "mic device not found on the PipeWire graph; following the default source");
+            }
+            resolved
+        }
+        None => None,
+    };
+    tracing::info!(node_id = ?node_id, "mic capture node resolved");
+
     let stop = Arc::new(AtomicBool::new(false));
     let lost_slot: LostSlot = Arc::new(std::sync::Mutex::new(Some(on_lost)));
-    let host = cpal::default_host();
-
-    // Device scan on the CALLER'S thread: "device gone" is caught typed
-    // BEFORE any recording state exists to clean up.
-    let device = match &config.device_id {
-        Some(id) => find_mic_device(&host, id).ok_or_else(|| {
-            CoreError::pipewire(
-                "pipewire.audio_device_gone",
-                true,
-                "The chosen microphone is gone. Pick another in Audio settings.",
-            )
-        })?,
-        None => host.default_input_device().ok_or_else(|| {
-            CoreError::pipewire(
-                "pipewire.audio_device_gone",
-                true,
-                "No microphone is connected. Plug one in or disable the mic channel.",
-            )
-        })?,
-    };
-
-    // Config choice: f32-only (the fold path is f32 end to end); 48 kHz
-    // when the device spans it, else the device's own max (resample_
-    // linear normalizes on the real-time path).
-    let chosen = device
-        .supported_input_configs()
-        .ok()
-        .and_then(|mut configs| configs.find(|c| c.sample_format() == cpal::SampleFormat::F32))
-        .ok_or_else(|| {
-            CoreError::pipewire(
-                "pipewire.audio_device_gone",
-                true,
-                "The microphone does not offer a supported capture format.",
-            )
-        })?;
-    let rate = if chosen.min_sample_rate() <= 48_000 && chosen.max_sample_rate() >= 48_000 {
-        48_000
-    } else {
-        chosen.max_sample_rate()
-    };
-    let stream_config = cpal::StreamConfig {
-        channels: chosen.channels(),
-        sample_rate: rate,
-        buffer_size: cpal::BufferSize::Default,
-    };
-
-    let (started_tx, started_rx) = std::sync::mpsc::channel::<Result<(), CoreError>>();
     let stop_for_thread = stop.clone();
     let lost_for_thread = lost_slot.clone();
-    let ring_for_data = ring.clone();
-    let ring_for_err = ring.clone();
-    let channels = stream_config.channels as usize;
-    let src_rate = stream_config.sample_rate;
-    // 11.2: RNNoise denoise state for the mic (opt-in via settings; default
-    // on). Created on the caller thread, moved into the audio callback.
-    #[cfg(feature = "encode")]
-    let mut denoise = config
-        .noise_suppression
-        .then(crate::capture::denoise::Denoise::new);
+    let ring_for_thread = ring.clone();
+    let noise_suppression = config.noise_suppression;
 
     let thread = std::thread::Builder::new()
-        .name("cpal-mic".into())
+        .name("pipewire-mic-audio".to_string())
         .spawn(move || {
-            // Real-time path: convert + ONE try, never block (§6).
-            let data_cb = move |data: &[f32], _info: &cpal::InputCallbackInfo| {
-                #[cfg(feature = "encode")]
-                if let Some(dn) = denoise.as_mut() {
-                    let folded = fold_to_stereo(data, channels);
-                    let converted = resample_linear(&folded, src_rate);
-                    let denoised = dn.process(&converted);
-                    if !denoised.is_empty() {
-                        let _ = ring_for_data.try_push(&denoised);
-                    }
-                    return;
-                }
-                convert_and_push(&ring_for_data, data, channels, src_rate);
-            };
-            let err_cb = move |err: cpal::Error| {
-                tracing::error!(error = %err, "mic capture stream error");
-                ring_for_err.disable();
-                report_lost(&lost_for_thread, "mic stream error");
-            };
-            let stream =
-                device.build_input_stream::<f32, _, _>(stream_config, data_cb, err_cb, None);
-            match stream {
-                Ok(stream) if stream.play().is_ok() => {
-                    let _ = started_tx.send(Ok(()));
-                }
-                Ok(_) => {
-                    let _ = started_tx.send(Err(CoreError::pipewire(
-                        "pipewire.audio_device_gone",
-                        true,
-                        "The microphone could not be started.",
-                    )));
-                    return;
-                }
-                Err(_) => {
-                    let _ = started_tx.send(Err(CoreError::pipewire(
-                        "pipewire.audio_device_gone",
-                        true,
-                        "The microphone could not be opened. Check other recording apps.",
-                    )));
-                    return;
-                }
-            }
-            // Park until stop: the stream lives on THIS thread (RAII
-            // drop at thread exit ends capture).
-            while !stop_for_thread.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(100));
-            }
+            mic_pw_run_loop(
+                node_id,
+                noise_suppression,
+                ring_for_thread,
+                stop_for_thread,
+                lost_for_thread,
+            )
         })
         .map_err(|_| {
             CoreError::pipewire(
@@ -642,31 +575,220 @@ pub fn start_mic(
             )
         })?;
 
-    // Bounded handshake: mic-open failures land BEFORE the take starts.
-    match started_rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Ok(())) => Ok(AudioProducer {
-            stop,
-            ring,
-            thread: Some(thread),
-        }),
-        Ok(Err(err)) => {
-            stop.store(true, Ordering::Relaxed);
-            let _ = thread.join();
-            Err(err)
-        }
-        Err(_timeout) => {
-            // A mic that neither starts nor fails in 5 s would hang
-            // recording_start forever — treat the timeout as a typed
-            // start failure and tear the worker down.
-            stop.store(true, Ordering::Relaxed);
-            let _ = thread.join();
-            Err(CoreError::pipewire(
-                "pipewire.audio_device_gone",
-                true,
-                "The microphone did not respond. Try another input device.",
-            ))
-        }
+    Ok(AudioProducer {
+        stop,
+        ring,
+        thread: Some(thread),
+    })
+}
+
+/// Data-thread state for the mic stream: the ring to feed, the negotiated
+/// format (param_changed → process, same thread), RNNoise state (11.2),
+/// and the lost slot for stream errors.
+struct MicUserData {
+    ring: Arc<AudioRing>,
+    negotiated: Option<NegotiatedAudio>,
+    lost: LostSlot,
+    denoise: Option<crate::capture::denoise::Denoise>,
+    first_callback: bool,
+}
+
+/// One PipeWire main loop on OUR thread pumping mic audio into the ring —
+/// same shape as `audio_pw_run_loop` (loop-owned objects drop in
+/// declaration order on the way out; every early return reports through
+/// on_lost, never panics, §4.2).
+#[allow(clippy::too_many_arguments)]
+fn mic_pw_run_loop(
+    node_id: Option<u32>,
+    noise_suppression: bool,
+    ring: Arc<AudioRing>,
+    stop: Arc<AtomicBool>,
+    lost_slot: LostSlot,
+) {
+    use pw::spa;
+    const STOP_POLL: Duration = Duration::from_millis(100);
+    let lost = |reason: &str| report_lost(&lost_slot, reason);
+
+    pw::init();
+    let Ok(mainloop) = pw::main_loop::MainLoopRc::new(None) else {
+        return lost("pipewire mainloop init failed");
+    };
+    let Ok(context) = pw::context::ContextRc::new(&mainloop, None) else {
+        return lost("pipewire context init failed");
+    };
+    let Ok(core) = context.connect_rc(None) else {
+        return lost("pipewire remote connect failed");
+    };
+    let mut props = pw::properties::properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Capture",
+        *pw::keys::MEDIA_ROLE => "Communication",
+    };
+    if let Some(node) = node_id {
+        // Pinned source (API §2.2 devices): `target.object` takes the
+        // node id as text — the graph routes THAT source node. (Raw
+        // literal: pw's TARGET_OBJECT const sits behind the `v0_3_44`
+        // feature we do not enable — same law as the desktop leg.)
+        props.insert("target.object", node.to_string());
     }
+    let Ok(stream) = pw::stream::StreamBox::new(&core, "screen-studio-mic-audio", props) else {
+        return lost("pipewire stream creation failed");
+    };
+
+    // Fixed offer: F32LE @ 48 kHz stereo forces the graph to resample
+    // for us (the composition law's 48 kHz guarantee, as desktop).
+    let mut audio_info = spa::param::audio::AudioInfoRaw::new();
+    audio_info.set_format(spa::param::audio::AudioFormat::F32LE);
+    audio_info.set_rate(SAMPLE_RATE);
+    audio_info.set_channels(CHANNELS as u32);
+    let format = pw::spa::pod::Object {
+        type_: pw::spa::utils::SpaTypes::ObjectParamFormat.as_raw(),
+        id: pw::spa::param::ParamType::EnumFormat.as_raw(),
+        properties: audio_info.into(),
+    };
+    let values = match pw::spa::pod::serialize::PodSerializer::serialize(
+        std::io::Cursor::new(Vec::new()),
+        &pw::spa::pod::Value::Object(format),
+    ) {
+        Ok((bytes, _)) => bytes.into_inner(),
+        Err(err) => {
+            tracing::error!(%err, "mic audio format serialization failed");
+            return lost("audio pod serialization failed");
+        }
+    };
+    let Some(pod) = pw::spa::pod::Pod::from_bytes(&values) else {
+        return lost("serialized audio pod is invalid");
+    };
+    let mut params = [pod];
+
+    let user_data = MicUserData {
+        ring,
+        negotiated: None,
+        lost: lost_slot.clone(),
+        denoise: noise_suppression.then(crate::capture::denoise::Denoise::new),
+        first_callback: true,
+    };
+    let Ok(listener) = stream
+        .add_local_listener_with_user_data(user_data)
+        .state_changed(|_stream, ud, _old, new| match new {
+            pw::stream::StreamState::Streaming => {
+                tracing::debug!(negotiated = ?ud.negotiated, "mic audio stream is live");
+            }
+            pw::stream::StreamState::Error(err) => {
+                tracing::error!(error = %err, "mic audio stream error");
+                ud.ring.disable();
+                report_lost(&ud.lost, "mic audio stream error");
+            }
+            _ => {}
+        })
+        .param_changed(|_stream, ud, id, param| {
+            let Some(param) = param else {
+                return; // format cleared;
+            };
+            if id != spa::param::ParamType::Format.as_raw() {
+                return;
+            }
+            let Ok((media_type, media_subtype)) = spa::param::format_utils::parse_format(param)
+            else {
+                return;
+            };
+            if media_type != spa::param::format::MediaType::Audio
+                || media_subtype != spa::param::format::MediaSubtype::Raw
+            {
+                tracing::warn!(
+                    ?media_type,
+                    ?media_subtype,
+                    "unexpected mic audio format family"
+                );
+                return;
+            }
+            let mut info = spa::param::audio::AudioInfoRaw::default();
+            if info.parse(param).is_ok() {
+                ud.negotiated = Some(NegotiatedAudio {
+                    sample_rate: info.rate(),
+                    channels: info.channels() as usize,
+                });
+            }
+        })
+        .process(|stream, ud| {
+            let (rate, channels) = match ud.negotiated {
+                Some(neg) => (neg.sample_rate, neg.channels),
+                None => (SAMPLE_RATE, CHANNELS),
+            };
+            let Some(mut buffer) = stream.dequeue_buffer() else {
+                return;
+            };
+            let Some(data) = buffer.datas_mut().first_mut() else {
+                return;
+            };
+            let size = data.chunk().size() as usize;
+            let Some(bytes) = data.data() else {
+                return;
+            };
+            let sample_count = size / 4;
+            if bytes.len() < sample_count * 4 {
+                tracing::warn!(
+                    have = bytes.len(),
+                    need = sample_count * 4,
+                    "short mic audio buffer"
+                );
+                return;
+            }
+            let samples: Vec<f32> = bytes[..sample_count * 4]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect();
+            if ud.first_callback {
+                ud.first_callback = false;
+                tracing::info!(
+                    frames = sample_count / channels.max(1),
+                    rate,
+                    channels,
+                    "mic capture first callback"
+                );
+            }
+            match &mut ud.denoise {
+                Some(dn) => {
+                    let folded = fold_to_stereo(&samples, channels);
+                    let converted = resample_linear(&folded, rate);
+                    let denoised = dn.process(&converted);
+                    if !denoised.is_empty() {
+                        let _ = ud.ring.try_push(&denoised);
+                    }
+                }
+                None => convert_and_push(&ud.ring, &samples, channels, rate),
+            }
+        })
+        .register()
+    else {
+        return lost("listener registration failed");
+    };
+
+    if let Err(err) = stream.connect(
+        spa::utils::Direction::Input,
+        None,
+        pw::stream::StreamFlags::AUTOCONNECT
+            | pw::stream::StreamFlags::MAP_BUFFERS
+            | pw::stream::StreamFlags::RT_PROCESS,
+        &mut params,
+    ) {
+        tracing::error!(%err, "mic audio stream connect failed");
+        return lost("stream connect failed");
+    }
+
+    while !stop.load(Ordering::Relaxed) {
+        mainloop
+            .loop_()
+            .iterate(pw::loop_::Timeout::Finite(STOP_POLL));
+    }
+
+    drop(listener);
+    drop(stream);
+    drop(core);
+    drop(context);
+    drop(mainloop);
 }
 
 /// Spawns the DESKTOP producer (PipeWire): a local-graph capture stream
@@ -912,4 +1034,28 @@ fn audio_pw_run_loop(
     drop(core);
     drop(context);
     drop(mainloop);
+}
+
+#[cfg(test)]
+mod gain_tests {
+    use super::channel_gain;
+
+    #[test]
+    fn iec_taper_endpoints_and_midpoints() {
+        assert_eq!(channel_gain(0), 0.0);
+        assert_eq!(channel_gain(100), 1.0);
+        assert_eq!(channel_gain(255), 1.0, "clamped to unity");
+        assert!((channel_gain(50) - 0.25).abs() < 1e-6, "50 = -12 dB");
+        assert!((channel_gain(10) - 0.01).abs() < 1e-6, "10 = -40 dB");
+    }
+
+    #[test]
+    fn iec_taper_is_monotonic() {
+        let mut prev = channel_gain(0);
+        for level in 1..=100u8 {
+            let g = channel_gain(level);
+            assert!(g >= prev, "level {level} gain {g} < previous {prev}");
+            prev = g;
+        }
+    }
 }

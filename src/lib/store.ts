@@ -1499,7 +1499,16 @@ export const useSspStore = create<SspState>((set, get) => ({
     const { source } = get();
     // Guard matches the ActionRow's disabled logic — the button gates the
     // click, the store gates everything else (keyboard, rapid re-click).
-    if (source.status !== "live" || !source.sourceId) return;
+    if (source.status !== "live" || !source.sourceId) {
+      // Silent guard returns read as "Record does nothing" (live finding
+      // 2026-12-10); surface the human copy instead. The ActionRow button
+      // stays disabled-until-live per §5.1 — this covers programmatic
+      // starts (hotkeys/macros) that reach the store directly.
+      set((s) =>
+        pushToast(s, { kind: "error", title: "Choose a capture source first" }),
+      );
+      return;
+    }
     if (get().session.status !== "idle") return;
     set({ session: { ...INITIAL_SESSION, status: "starting" } });
     try {

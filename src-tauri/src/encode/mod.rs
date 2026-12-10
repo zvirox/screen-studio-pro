@@ -636,7 +636,9 @@ pub(crate) mod hw {
             // import it as a hardware surface (no host readback). Any failure
             // falls through to the CPU upload path below — the default and
             // fallback behaviour is unchanged.
-            if let Some(dmabuf) = frame.dmabuf.as_ref() {
+            if let Some(dmabuf) = frame.dmabuf.as_ref()
+                && (frame.width & !1, frame.height & !1) == (self.out_w, self.out_h)
+            {
                 match self.hw.import_dmabuf(dmabuf, frame.pts_us as i64) {
                     Ok(hw_frame) => {
                         self.video.send_frame(&hw_frame).map_err(|err| {
@@ -656,17 +658,13 @@ pub(crate) mod hw {
             let src_pix = match frame.layout {
                 FrameLayout::Bgrx | FrameLayout::Bgra => ff::format::Pixel::BGRA,
             };
-            let (out_w, out_h) = ((frame.width & !1).max(2), (frame.height & !1).max(2));
             if self.src.is_none() {
-                if (out_w, out_h) != (self.out_w, self.out_h) {
-                    tracing::error!(opened = ?(self.out_w, self.out_h), arrived = ?(frame.width, frame.height),
-                        "first capture frame does not match the opened hw encoder");
-                    return Err(crate::util::error::CoreError::pipewire(
-                        "pipewire.stream_lost",
-                        true,
-                        "The capture stream does not match the recording that was started.",
-                    ));
-                }
+                // 13.1: the opened encoder may be preset-scaled below the
+                // capture size (720p preset on a 1080p source) — the scaler
+                // below converts src→out dims (Lanczos downscale). Only a
+                // mid-take size CHANGE (the else-branch) is stream_lost.
+                // (Live finding 2026-12-10: this guard rejected every
+                // scaled-preset take on the VAAPI/NVENC path.)
                 let algo = crate::pipeline::scaler::choose(
                     (frame.width, frame.height),
                     (self.out_w, self.out_h),

@@ -19,6 +19,7 @@ pub struct Ducker {
     release: f32,
     threshold: f32,
     ducked: f32,
+    was_ducking: bool,
 }
 
 impl Default for Ducker {
@@ -35,6 +36,7 @@ impl Ducker {
             release: coeff(0.200), // ~200 ms release
             threshold: 0.02,       // mic gate (~-34 dBFS)
             ducked: 0.25,          // ~-12 dB
+            was_ducking: false,
         }
     }
 
@@ -46,6 +48,19 @@ impl Ducker {
         } else {
             1.0
         };
+        // Transition log (diagnosability): engagement is otherwise
+        // invisible downstream — a silent ducker reads as "no ducking"
+        // in the recording with no trace of why.
+        let ducking_now = target < 1.0;
+        if ducking_now != self.was_ducking {
+            self.was_ducking = ducking_now;
+            tracing::debug!(
+                mic_rms,
+                gain = self.gain,
+                ducking = ducking_now,
+                "ducker transition"
+            );
+        }
         // Fast when ducking (target below current), slow when restoring.
         let c = if target < self.gain {
             self.attack

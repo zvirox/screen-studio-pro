@@ -106,6 +106,26 @@ impl ReplayBuffer {
     }
 }
 
+/// Order buffered packets for the strict in-order child muxer: sort by
+/// pts (encode-drain jitter otherwise trips libavformat's monotonic-dts
+/// check and the child exits — live finding 2026-12-10), rebase so the
+/// clip starts at 0, and clamp to strictly increasing stamps (≥1 ms
+/// steps survive the container time base).
+pub fn mux_order(mut packets: Vec<ReplayPacket>) -> Vec<ReplayPacket> {
+    packets.sort_by_key(|p| p.pts_us);
+    let base = packets.first().map(|p| p.pts_us).unwrap_or(0);
+    let mut prev: Option<i64> = None;
+    for p in &mut packets {
+        let mut pts = p.pts_us.saturating_sub(base);
+        if let Some(prev_pts) = prev.filter(|&prev_pts| pts <= prev_pts) {
+            pts = prev_pts + 1_000;
+        }
+        prev = Some(pts);
+        p.pts_us = pts;
+    }
+    packets
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +160,16 @@ mod tests {
             vec![0, 100]
         );
         assert!(b.is_empty());
+    }
+
+    #[test]
+    fn mux_order_sorts_rebases_and_clamps() {
+        let out = mux_order(vec![pkt(5_000), pkt(4_000), pkt(4_000), pkt(9_000)]);
+        assert_eq!(
+            out.iter().map(|p| p.pts_us).collect::<Vec<_>>(),
+            vec![0, 1_000, 2_000, 5_000]
+        );
+        assert!(mux_order(vec![]).is_empty());
     }
 
     #[test]
