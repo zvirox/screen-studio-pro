@@ -46,12 +46,64 @@ pub struct AudioSpec {
     pub bit_rate: usize,
 }
 
+/// Container-boundary timestamp hygiene (found live 2026-12-10): encoder
+/// packets can carry negative or backwards stamps at take start — x264
+/// B-frame reorder makes the first `dts` negative relative to a zero-based
+/// `pts`, AAC priming does the same for audio, and under heavy load the
+/// session anchor can stamp early frames marginally below zero. libavformat's
+/// movenc asserts `next_dts >= 0` in assertion-enabled builds, which aborts
+/// the mux child mid-take (parent sees a broken pipe). Normalization law:
+/// one COMMON offset per take (from the first batch's minimum stamp, so
+/// A/V sync is preserved exactly), then per-stream monotonic `dts` with
+/// `pts >= dts`. Never emits a negative stamp.
+#[derive(Default)]
+pub(crate) struct TimestampNormalizer {
+    common_offset: Option<i64>,
+    last_dts: std::collections::HashMap<u8, i64>,
+}
+
+impl TimestampNormalizer {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    /// Fix the common offset from the first non-empty batch's minimum
+    /// stamp. Later batches reuse it (stream starts are all in batch one
+    /// in practice; a late stream with a negative prime clamps to 0).
+    fn prime(&mut self, packets: &[EncodedPacket]) {
+        if self.common_offset.is_some() || packets.is_empty() {
+            return;
+        }
+        let mut min_stamp = 0i64;
+        for packet in packets {
+            min_stamp = min_stamp
+                .min(packet.pts_us)
+                .min(packet.dts_us.unwrap_or(packet.pts_us));
+        }
+        self.common_offset = Some(if min_stamp < 0 { -min_stamp } else { 0 });
+    }
+
+    /// The stamps to hand the container for one packet: common-offset,
+    /// `>= 0`, per-stream monotonic `dts`, `pts >= dts`. `dts_us: None`
+    /// stays `None` (the muxer mirrors pts) with the same guarantees.
+    fn stamp(&mut self, packet: &EncodedPacket) -> (i64, Option<i64>) {
+        let offset = self.common_offset.unwrap_or(0);
+        let last = self.last_dts.entry(packet.stream).or_insert(i64::MIN);
+        let dts_in = packet.dts_us.unwrap_or(packet.pts_us);
+        let dts = dts_in.saturating_add(offset).max(*last).max(0);
+        let pts = packet.pts_us.saturating_add(offset).max(dts);
+        *last = dts;
+        (pts, packet.dts_us.map(|_| dts))
+    }
+}
+
 pub struct Muxer {
     ctx: ff::format::context::Output,
     /// Per-stream container time bases — `write` rescales each packet by
     /// the time base of the stream its `EncodedPacket::stream` names.
     tbs: Vec<ff::Rational>,
     path: PathBuf,
+    ts: TimestampNormalizer,
 }
 
 impl Muxer {
@@ -77,15 +129,17 @@ impl Muxer {
     /// packet's rescale uses its OWN stream's time base. Raw cause →
     /// tracing; the take survives to surface the error at stop.
     pub fn write(&mut self, packets: &[EncodedPacket]) -> Result<(), CoreError> {
+        self.ts.prime(packets);
         for packet in packets {
             let stream_idx = packet.stream as usize;
             let stream_tb = *self.tbs.get(stream_idx).unwrap_or(&self.tbs[0]);
+            let (pts_us, dts_us) = self.ts.stamp(packet);
             let mut wire = ff::Packet::copy(&packet.data);
             wire.set_stream(stream_idx);
-            wire.set_pts(Some(packet.pts_us));
+            wire.set_pts(Some(pts_us));
             // Mirror pts when a backend does not reorder (no B-frames);
             // leaving dts unset breaks some muxers' interleaving checks.
-            wire.set_dts(packet.dts_us.or(Some(packet.pts_us)));
+            wire.set_dts(dts_us.or(Some(pts_us)));
             // Packet::copy clears flags; keyframes get their marker back
             // (players derive seek points from these in the container).
             if packet.key {
@@ -462,6 +516,7 @@ impl MuxerBuilder {
             ctx: self.ctx,
             tbs,
             path,
+            ts: TimestampNormalizer::new(),
         })
     }
 }
@@ -521,6 +576,7 @@ pub struct SubprocessMuxer {
     stdin: Option<ChildStdin>,
     path: PathBuf,
     waited: bool,
+    ts: TimestampNormalizer,
 }
 
 impl SubprocessMuxer {
@@ -727,6 +783,7 @@ impl SubprocessMuxer {
             stdin: Some(stdin),
             path: path.to_owned(),
             waited: false,
+            ts: TimestampNormalizer::new(),
         })
     }
 
@@ -744,16 +801,20 @@ impl SubprocessMuxer {
                 "Writing the recording ran into a disk problem. The file so far has been kept.",
             ));
         };
+        self.ts.prime(packets);
         for packet in packets {
             // Test-only observer: the perf harness measures A/V drift from
             // the SAME EncodedPacket stamps that are about to cross the
             // pipe, not from a re-derived container timestamp (PLAN 7.4).
+            // Normalization shifts every stamp by one common offset, so
+            // the drift differences it measures are unchanged.
             #[cfg(all(test, feature = "encode"))]
             crate::pipeline::stats::packet_probe::record(&self.path, packet);
+            let (pts_us, dts_us) = self.ts.stamp(packet);
             let msg = ssp_mux::wire::WireMsg::Packet(ssp_mux::wire::Packet {
                 stream: packet.stream,
-                pts_us: packet.pts_us,
-                dts_us: packet.dts_us,
+                pts_us,
+                dts_us,
                 key: packet.key,
                 data: ssp_mux::wire::b64(&packet.data),
             });
@@ -1594,5 +1655,65 @@ mod tests {
             .and_then(|d| d.parse().ok())
             .expect("probeable duration");
         assert!(duration >= 2.5, "SIGKILL lost the whole take: {duration}");
+    }
+
+    fn pkt(stream: u8, pts_us: i64, dts_us: Option<i64>) -> EncodedPacket {
+        EncodedPacket {
+            stream,
+            pts_us,
+            dts_us,
+            key: false,
+            data: Vec::new(),
+            latency: Default::default(),
+        }
+    }
+
+    #[test]
+    fn normalizer_shifts_negative_first_dts_by_common_offset() {
+        // x264 B-frame reorder: first packet pts=0, dts=-33_367us.
+        let mut n = TimestampNormalizer::new();
+        let batch = vec![pkt(0, 0, Some(-33_367)), pkt(0, 33_367, Some(0))];
+        n.prime(&batch);
+        assert_eq!(n.stamp(&batch[0]), (33_367, Some(0)));
+        assert_eq!(n.stamp(&batch[1]), (66_734, Some(33_367)));
+    }
+
+    #[test]
+    fn normalizer_preserves_av_sync_with_one_common_offset() {
+        // AAC priming (-21_333us) and video reorder in one batch: both
+        // streams shift by the same 21_333us, relative sync untouched.
+        let mut n = TimestampNormalizer::new();
+        let batch = vec![
+            pkt(0, 0, Some(-33_367)),
+            pkt(1, 0, Some(-21_333)),
+            pkt(0, 33_367, Some(0)),
+            pkt(1, 21_333, Some(0)),
+        ];
+        n.prime(&batch);
+        let stamps: Vec<_> = batch.iter().map(|p| n.stamp(p)).collect();
+        assert_eq!(stamps[0], (33_367, Some(0)));
+        // Common offset 33_367: audio dts -21_333 -> 12_034; both streams'
+        // first presentation stamps coincide, exactly as encoded (0 == 0).
+        assert_eq!(stamps[1], (33_367, Some(12_034)));
+        assert_eq!(stamps[0].0 - stamps[1].0, 0);
+    }
+
+    #[test]
+    fn normalizer_clamps_backwards_dts_and_keeps_none_none() {
+        let mut n = TimestampNormalizer::new();
+        let batch = vec![pkt(0, 10_000, None), pkt(0, 5_000, Some(4_000))];
+        n.prime(&batch);
+        assert_eq!(n.stamp(&batch[0]), (10_000, None));
+        // Backwards dts clamps to the stream's last stamp; pts follows.
+        assert_eq!(n.stamp(&batch[1]), (10_000, Some(10_000)));
+    }
+
+    #[test]
+    fn normalizer_never_emits_negative_after_priming() {
+        let mut n = TimestampNormalizer::new();
+        n.prime(&[pkt(0, 100, Some(50))]);
+        // A later stream prime arriving negative (late audio start) clamps
+        // to 0 instead of poisoning the muxer.
+        assert_eq!(n.stamp(&pkt(1, 0, Some(-21_333))), (0, Some(0)));
     }
 }

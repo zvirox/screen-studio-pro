@@ -290,6 +290,15 @@ fn write_packet(
         wire.set_flags(ff::codec::packet::Flags::KEY);
     }
     wire.rescale_ts(ff::Rational(1, 1_000_000), stream_tb);
+    // Belt-and-braces (the parent normalizes per take): never hand
+    // libavformat a negative stamp — movenc asserts `next_dts >= 0` in
+    // assertion-enabled builds and aborts the child mid-take.
+    if let Some(pts) = wire.pts() {
+        wire.set_pts(Some(pts.max(0)));
+    }
+    if let Some(dts) = wire.dts() {
+        wire.set_dts(Some(dts.max(0)));
+    }
     // The parent emits each pass's packets globally sorted by pts, so
     // in-order av_write_frame stays per-stream monotonic across N tracks
     // (Phase 11.1). av_interleaved_write_frame reordered equal-dts
