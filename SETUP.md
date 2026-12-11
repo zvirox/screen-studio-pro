@@ -1,6 +1,6 @@
 # SETUP.md — Running ScreenStudio Pro Locally
 
-**Version:** 2.0 · **Current State:** Active Tauri 2 + Rust + React codebase (`0.1.0-beta.1`, Unified Linear UI v6.0). Builds, tests, and packages natively via `nfpm`.
+**Version:** 3.0 · **Updated:** 2026-12-11 · **Current State:** Active Tauri 2 + Rust + React codebase (`0.1.0-beta.11`, unified Linear UI **DESIGN v7.6**, IPC contract **1.16.0**). Builds, tests, and packages natively via `nfpm` (`.deb` / `.rpm` / `.pkg.tar.zst` + `SHA256SUMS`).
 
 ---
 
@@ -9,7 +9,7 @@
 | Task | Supported Today? | Command / Notes |
 |---|---|---|
 | Build & run desktop app (`npm run tauri dev`) | ✅ | Compiles Rust core + starts Vite HMR on Wayland/X11 Linux |
-| Run frontend gates (`check:linear`, `typecheck`, `lint`, `test`, `build`) | ✅ | 35 Vitest suites / 316 tests, strict TypeScript, ESLint, Linear design check |
+| Run frontend gates (`check:linear`, `typecheck`, `lint`, `test`, `build`) | ✅ | 37 Vitest files / 303 tests, strict TypeScript, ESLint, Linear design check |
 | Run Rust gates (`cargo fmt`, `clippy`, `cargo test`) | ✅ | Verified inside `src-tauri/` |
 | Generate native Linux packages (`.deb`, `.rpm`, `.pkg.tar.zst`) | ✅ | `nfpm` via `packaging/nfpm.yaml` + `.github/workflows/release.yml` |
 
@@ -83,7 +83,7 @@ export SSP_DATA_DIR="$HOME/Videos/SSP"
 
 ### Verification Commands (Exact CI Parity)
 ```bash
-# Frontend: Linear design gate, strict TypeScript, ESLint, Vitest (316 tests), Vite build
+# Frontend: Linear design gate, strict TypeScript, ESLint, Vitest (303 tests), Vite build
 npm run check:linear && npm run typecheck && npm run lint && npm test -- --run && npm run build
 
 # Rust core: formatting, lint, unit & integration tests
@@ -100,7 +100,7 @@ SSP_LOG_LEVEL=debug cargo test -- --ignored --nocapture
 
 ## 4. Database & Reset During Development
 
-SQLite (`$XDG_DATA_HOME/screen-studio-pro/library.db`, WAL mode, `0600`) applies embedded migrations automatically on startup (`user_version = 2`):
+SQLite (`$XDG_DATA_HOME/screen-studio-pro/library.db`, WAL mode, `0600`) applies embedded migrations automatically on startup (`user_version = 3` — 0001 recordings, 0002 ui_prefs, 0003 auto-split segments; see DATABASE.md §8):
 ```bash
 sqlite3 "${XDG_DATA_HOME:-$HOME/.local/share}/screen-studio-pro/library.db" 'PRAGMA user_version; SELECT key FROM ui_prefs;'
 ```

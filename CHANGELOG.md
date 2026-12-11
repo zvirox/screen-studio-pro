@@ -4,6 +4,8 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.11] - 2026-12-11
+
 ### Fixed
 
 - **Native PipeWire microphone capture (2026-12-10):** mic capture migrated from CPAL to PipeWire (CPAL's in-process stream never delivered a callback on PipeWire systems; standalone replicas captured fine). Stale saved mic selections fall back to the system default source with a warning instead of silence. `cpal` dependency removed. Live-verified: first callback fires, meters and takes carry real signal.
@@ -12,6 +14,8 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 - **Long-take latency overflow (2026-12-10):** CTS stamped in the wall domain at dequeue; latency meter sums saturate (worker panicked at ~3 min on u64 sums before).
 - **720p scaling on VAAPI (2026-12-10):** first-frame size-mismatch rejection removed (scaler converts); scaled presets no longer fail `stream_lost` on the hardware path.
 - **Hotkeys (2026-12-10):** portal triggers translate `Super+`→`Meta+` at bind time; listener reconnect loop after session resets. Bridge `start_recording` reuses a live preview session instead of `portal.busy`.
+- **Mux timestamp normalization (2026-12-11):** encoder packets with negative/backward stamps at take start (x264 reorder, AAC priming, anchor races under load) aborted `ssp-mux` via movenc's `next_dts >= 0` assertion under CPU saturation. Both muxers now apply a common per-take offset + per-stream monotonic clamp; `ssp-mux` clamps as defense in depth.
+- **Audio duration inflation (2026-12-11):** the wholly-dry pad fired on momentary dryness between PipeWire quanta, inserting silent chunks over real audio (~1.5× AAC packets; audio tracks ran 1.5–2.5× video length). Pad now requires 250 ms of continuous no-production. Desktop-only takes: 562 packets / 11.968 s audio vs 11.923 s video (was 838 / 17.856 s); mic-only likewise.
 
 ### Added
 
@@ -19,11 +23,13 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 - **Latency assertion (12.2):** monotonic CTS≤FER≤FERC≤PIR check + violation counter in the meter.
 - **IEC square-law fader taper:** `channel_gain` = (level/100)² (documented in API §2.2).
 - **Ducker transition logging (debug):** sidechain engagement is now visible in logs (`SSP_LOG_LEVEL=debug`).
+- **Broadcast companion tools (API 1.16.0, Phase 16.5):** `ssp.stream.status/start/stop` join the shared §7/§8 dispatcher (mirroring `stream_*` IPC exactly, via a shared `broadcast::start` entry). The stream key transits only the authenticated local surfaces and is never persisted or logged. Live-proven: local RTMP listener dropped twice → backoff reconnects with zero `stream/ended`; tool-stop ends cleanly.
 
 ### Verified live (KDE host, 2026-12-10)
 
 - 11.3 ducking: 10.8 dB settled duck vs 0.3 dB control. 11.4 collision: desktop muted, `collisionMuted:true`. 11.4 loudness: inter-sample true-peak +3.10 dB detected (theory +3.01 dB); integrated LUFS ≈ theory.
 - Docs: `FEATURES.md` refreshed to beta-track scope; `docs/screenshots/` recaptured on DESIGN v7.6 (dark + light); README hero now a real screenshot.
+- 15.1 release evidence: beta.10 packages checksum- + extraction-verified, then full clean-container install/uninstall (+ beta.9→beta.10 upgrade on Ubuntu) across Ubuntu/Fedora/Arch (`docs/release-audit.md` §9). Unused `config` dependency removed.
 
 ## [0.1.0-beta.10] - 2026-12-09
 

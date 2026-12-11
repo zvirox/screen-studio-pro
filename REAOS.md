@@ -1,5 +1,7 @@
 # REAOS.md — Complete Technical Architecture & Reverse-Engineering Specification of a Reference Desktop Live-Production & Screen-Recording Workstation
 
+> **Currency note (2026-12-11):** this is a reverse-engineering study of a *reference* application (profiler logs dated 2026-11-18), kept as architectural background. ScreenStudio Pro's own architecture is defined by `ARCHITECTURE.md` (Tauri 2 + Rust core + React webview) — where SSP adopted lessons from this study (subprocess muxer `ssp-mux`, hybrid fragmented MP4 crash tolerance, sub-ms latency tracing CTS/FER/FERC/PIR, drop classification), SSP implements them in its Rust form; scene-graph/editor concepts in §8 remain V2/non-goals for SSP (PRD.md).
+
 > **Notice on Scope & Nomenclature:**  
 > This document is an architectural reverse-engineering study and reference specification of a modern, multi-platform, open-source broadcast and screen-recording desktop application installed locally. In strict adherence to analysis guidelines, the proprietary/common brand name of the target application is **not used anywhere in this document**. The target is referred to generically throughout as the **"Reference Production Workstation"**, the **"Target Application"**, or the **"Reference Production App"**. Underlying components are referred to by their technical roles: the **UI Shell** (`production-frontend`), the **Core Media Engine** (`libcore`), the **Subprocess Output Muxer** (`media-mux-subprocess`), and the **Plugin Subsystem** (`core-modules`).
 
