@@ -231,13 +231,30 @@ pub async fn stream_start(
     preset: String,
     kbps: u32,
 ) -> Result<(), IpcError> {
+    start(app, endpoint, key, preset, kbps)
+        .await
+        .map_err(IpcError::from)
+}
+
+/// The one publish entry behind `stream_start` and the external
+/// `ssp.stream.start` tool (API §7/§8): destination validation,
+/// profile/bitrate bounds, active-source requirement and the
+/// recording⇄broadcast reservation live here so neither surface can
+/// diverge. Returns once the publisher is spawned (phase `connecting`).
+pub(crate) async fn start(
+    app: tauri::AppHandle,
+    endpoint: String,
+    key: String,
+    preset: String,
+    kbps: u32,
+) -> Result<(), CoreError> {
     let url = destination(&endpoint, &key)?;
     if !(500..=20000).contains(&kbps)
         || !crate::pipeline::presets::list()
             .iter()
             .any(|p| p.id == preset)
     {
-        return Err(bad_state("Choose a supported stream profile and bitrate.").into());
+        return Err(bad_state("Choose a supported stream profile and bitrate."));
     }
     let source = app
         .state::<crate::capture::CaptureHandle>()

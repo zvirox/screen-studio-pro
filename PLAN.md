@@ -646,7 +646,7 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
   - `stream_stop` must interrupt a blocked connect (kill child) instead of waiting out the ack timeout; allow endpoint query strings; encode keys per provider rules; warn in the UI when the endpoint is plaintext `rtmp://`.
 - [ ] **16.5 Provider & device verification** *(human gate)*
   - Verified receiver playback per provider preset, physical end-to-end device check, upgrade-path check, fractional-scaling check. Provider presets stay disabled until receiver verification passes (PRD M15).
-  - ◐ **Local-reconnect leg scoped (2026-12-10, not yet driven):** the automated local test (ffmpeg RTMP listener drops twice → publisher backoff reconnects → media resumes, no `stream/ended`) needs a `stream.*` companion/WS tool or a UI drive; the Tauri webview does not register on AT-SPI here (`WEBKIT_ACCESSIBILITY=1` insufficient), so agent-desktop cannot snapshot it. Adding stream tools to the companion surface is a contract-change candidate; until then this leg stays a manual/UI gate alongside the provider checks.
+  - ◐ **Local leg proven (2026-12-11):** API **1.16.0** adds `ssp.stream.status/start/stop` to the shared §7/§8 dispatcher (key transits authenticated local surfaces only, never persisted/logged — user-approved contract change). Live gate: ffmpeg RTMP listener dropped twice → publisher backoff-reconnected both times (phase never `failed`, zero `stream/ended` until tool-stop → exactly one `stream/ended`, phase `idle`); all legs received H.264+AAC. Remaining in 16.5: per-provider receiver verification + physical device/upgrade/fractional-scaling checks (human gate; presets stay disabled until then).
 
 ---
 

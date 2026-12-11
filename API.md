@@ -1,6 +1,8 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.15.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.16.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.16.0 (Phase 16.5, MINOR — additive):** the external bridges (§7 UDS + §8 WS, one shared dispatcher) gain three broadcast tools mirroring the existing `stream_start` / `stream_stop` / `stream_status` IPC commands exactly: `ssp.stream.status`, `ssp.stream.start` (`{endpoint, key, preset, kbps}` — same destination validation, profile/bitrate bounds, active-source requirement and recording⇄broadcast mutual exclusion as the webview path), and `ssp.stream.stop`. The stream key transits only the authenticated local surfaces, is never persisted (M15 session-only law unchanged) and never logged (task history stores tool names; errors carry codes/messages only). No existing tool, command, event, payload field, default or error code changed shape; `stream/ended` event semantics unchanged.
 
 **v1.15.0 (audit Phases 3–5, MINOR — additive):** Phase 5: `capture.frame_truncated` canonicalized (§1) for short/malformed capture buffers (composite paths now refuse typed instead of panicking). Phase 4: `library_delete` gains optional `mode` (`"trash"` moves media/segments/thumbnail to the desktop trash before soft-deleting; omitted keeps the library-only default) plus additive `freedBytes`/`trashed` reply fields (§2.4). Phase 3 module trust: `modules[]` gains `pins` (file name → SHA-256 hex, recorded when an entry is enabled through settings; the loader refuses unpinned or hash-changed `.so` files, fail-closed). `modules_list` entries gain `error` (trust-refusal / metadata-timeout reason or null) and `files` (`[{name, sha256, trusted}]`). Module parameter descriptors are validated host-side (null names, unknown kinds, inverted/non-finite ranges rejected; count capped). No command or existing payload field changed shape.
 
@@ -606,8 +608,11 @@ Phase 8 adds a second local surface for Starship Control. It is **not** an HTTP 
 | `ssp.capture.pause_recording`  | `recordingId?` | `{status:"paused"}`                                                                                                                                                                    |
 | `ssp.capture.resume_recording` | `recordingId?` | `{status:"recording"}`                                                                                                                                                                 |
 | `ssp.capture.flag`             | `label?`       | `{chapter:{offsetMs,label}}`; same chapter law as `recording_flag`                                                                                                                     |
+| `ssp.stream.status`            | none           | `{phase, elapsedMs, bitrateKbps, droppedFrames, reason}` — the `stream_status` snapshot (§2 broadcast Status); `reason` is the typed `stream.*` failure code or `null`                |
+| `ssp.stream.start`             | `{endpoint, key, preset, kbps}` | `{phase:"connecting"}` once reserved. Identical validation to `cmd://stream_start`: `destination()` scheme/segment law, `kbps` 500–20000, `preset` must be a `presets_list` id, a live capture source must be selected, and recording⇄broadcast mutual exclusion applies (`ipc.bad_state` otherwise). The key is session-only: never persisted, never logged, never echoed in results or errors |
+| `ssp.stream.stop`              | none           | `{phase:"stopping"}`; the publisher exits and emits `stream/ended` once, exactly as the webview Stop path                                                      |
 
-Audio settings follow the §2.6 config-snapshot law; the bridge never accepts raw device ids or audio buffers. No zoom, cursor-tracking, or checkpoint tools are advertised because SSP does not implement them.
+Audio settings follow the §2.6 config-snapshot law; the bridge never accepts raw device ids or audio buffers. The only destination-shaped parameters accepted are `ssp.stream.start`'s (endpoint/key/preset/kbps above). No zoom, cursor-tracking, or checkpoint tools are advertised because SSP does not implement them.
 
 ### Errors
 
@@ -649,7 +654,7 @@ Phase 14.2 adds an optional second external surface for Stream Deck/mobile-style
 | `type`        | Shape                                                                    | Purpose                                                  |
 | ------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- |
 | `auth`        | `{ "type": "auth", "token": "<64-hex>" }` (must be the first frame)      | Authenticate with the per-run token file (0600)          |
-| `tools/list`  | `{ "type": "tools/list", "id": 1 }`                                      | Same six §7 tools and their parameter schemas            |
+| `tools/list`  | `{ "type": "tools/list", "id": 1 }`                                      | Same nine §7 tools and their parameter schemas           |
 | `tools/call`  | `{ "type": "tools/call", "id": 2, "name": "…", "params": {} }`           | Invoke one §7 tool; result shape is identical to §7      |
 | `batch`       | `{ "type": "batch", "id": 3, "calls": [{ "name": "…", "params": {} }] }` | Ordered multi-call macro (see atomicity law below)       |
 | `subscribe`   | `{ "type": "subscribe", "id": 4, "topics": ["recording/tick"] }`         | Subscribe this connection to a subset of §3 event topics |
@@ -665,4 +670,4 @@ Phase 14.2 adds an optional second external surface for Stream Deck/mobile-style
 
 **Atomicity law (honest scope):** a batch executes its calls in listed order on one dispatch path with no interleaving from other external requests, and returns one reply. It is **not** a transaction: a failed call stops the batch at `stoppedAt`, earlier side effects (e.g. an already-started take) are NOT rolled back. Controllers must not rely on all-or-nothing recording state changes.
 
-**Example macro** (the stale `unmute` example in PLAN is replaced): `batch` with `ssp.capture.status` → `ssp.capture.flag` (`label: "intro"`) → `ssp.capture.start_recording`, which yields one `batch_result`. Raw device ids, audio buffers and encoder settings are never accepted over either external bridge — the §2.6 config-snapshot law still governs takes.
+**Example macro** (the stale `unmute` example in PLAN is replaced): `batch` with `ssp.capture.status` → `ssp.capture.flag` (`label: "intro"`) → `ssp.capture.start_recording`, which yields one `batch_result`. Raw device ids, audio buffers and encoder settings are never accepted over either external bridge — the §2.6 config-snapshot law still governs takes. The one destination-shaped exception is `ssp.stream.start` (v1.16.0): endpoint/key/preset/kbps ride only the authenticated surfaces above, are validated by the same `destination()`/bounds law as the webview path, and the key is never persisted or logged.

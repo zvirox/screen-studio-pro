@@ -131,6 +131,37 @@ pub(crate) fn tool_definitions() -> Vec<PluginTool> {
             }),
             resource_profile: None,
         },
+        PluginTool {
+            name: "ssp.stream.status".to_owned(),
+            description: "Reports the live broadcast publisher state.".to_owned(),
+            risk_tier: 0,
+            parameters: json!({ "type": "object", "properties": {} }),
+            resource_profile: None,
+        },
+        PluginTool {
+            name: "ssp.stream.start".to_owned(),
+            description: "Starts a session-only RTMP/RTMPS broadcast to the given endpoint."
+                .to_owned(),
+            risk_tier: 2,
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "endpoint": { "type": "string" },
+                    "key": { "type": "string" },
+                    "preset": { "type": "string" },
+                    "kbps": { "type": "number" }
+                },
+                "required": ["endpoint", "key", "preset", "kbps"]
+            }),
+            resource_profile: None,
+        },
+        PluginTool {
+            name: "ssp.stream.stop".to_owned(),
+            description: "Stops the active broadcast.".to_owned(),
+            risk_tier: 2,
+            parameters: json!({ "type": "object", "properties": {} }),
+            resource_profile: None,
+        },
     ]);
     tools
 }
@@ -306,6 +337,43 @@ async fn dispatch_tool(
                 .map(ToOwned::to_owned);
             crate::ipc::commands::flag_recording(id, label, app.clone()).await
         }
+        #[cfg(feature = "encode")]
+        "ssp.stream.status" => {
+            let status = crate::broadcast::stream_status(app.clone());
+            Ok(serde_json::to_value(&status).unwrap_or(Value::Null))
+        }
+        #[cfg(feature = "encode")]
+        "ssp.stream.start" => {
+            // API §7/§8 (v1.16.0): the key transits only this authenticated
+            // surface; it is never persisted or logged (task history keeps
+            // tool names only). Validation lives in broadcast::start.
+            let text = |name: &str| {
+                params
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            };
+            let kbps = params
+                .get("kbps")
+                .and_then(Value::as_u64)
+                .and_then(|k| u32::try_from(k).ok());
+            let (Some(endpoint), Some(key), Some(preset), Some(kbps)) =
+                (text("endpoint"), text("key"), text("preset"), kbps)
+            else {
+                return Err(crate::app_state::bad_state(
+                    "Broadcast start needs endpoint, key, preset and kbps.",
+                ));
+            };
+            crate::broadcast::start(app.clone(), endpoint, key, preset, kbps).await?;
+            let status = crate::broadcast::stream_status(app.clone());
+            Ok(serde_json::to_value(&status).unwrap_or(Value::Null))
+        }
+        #[cfg(feature = "encode")]
+        "ssp.stream.stop" => {
+            crate::broadcast::stream_stop(app.clone());
+            let status = crate::broadcast::stream_status(app.clone());
+            Ok(serde_json::to_value(&status).unwrap_or(Value::Null))
+        }
         _ => Err(CoreError::ipc(
             "ipc.unknown_command",
             false,
@@ -372,6 +440,18 @@ fn build_bridge(app: tauri::AppHandle) -> PluginBridge {
                 }),
                 "ssp.capture.flag" => bridge.register_tool(tool, move |params, _| {
                     tauri::async_runtime::block_on(invoke_tool("ssp.capture.flag", &params, &app))
+                        .map_err(bridge_error)
+                }),
+                "ssp.stream.status" => bridge.register_tool(tool, move |params, _| {
+                    tauri::async_runtime::block_on(invoke_tool("ssp.stream.status", &params, &app))
+                        .map_err(bridge_error)
+                }),
+                "ssp.stream.start" => bridge.register_tool(tool, move |params, _| {
+                    tauri::async_runtime::block_on(invoke_tool("ssp.stream.start", &params, &app))
+                        .map_err(bridge_error)
+                }),
+                "ssp.stream.stop" => bridge.register_tool(tool, move |params, _| {
+                    tauri::async_runtime::block_on(invoke_tool("ssp.stream.stop", &params, &app))
                         .map_err(bridge_error)
                 }),
                 _ => {}
@@ -538,6 +618,23 @@ mod tests {
             assert!(names.contains(&"ssp.capture.start_recording"));
             assert!(names.contains(&"ssp.capture.stop_recording"));
             assert!(names.contains(&"ssp.capture.flag"));
+            // API v1.16.0: broadcast tools mirror the stream_* IPC commands.
+            assert!(names.contains(&"ssp.stream.status"));
+            assert!(names.contains(&"ssp.stream.start"));
+            assert!(names.contains(&"ssp.stream.stop"));
+            let start = tools
+                .iter()
+                .find(|tool| tool.name == "ssp.stream.start")
+                .expect("stream start tool present");
+            let required = start.parameters["required"]
+                .as_array()
+                .expect("start declares required params");
+            for field in ["endpoint", "key", "preset", "kbps"] {
+                assert!(
+                    required.iter().any(|r| r.as_str() == Some(field)),
+                    "ssp.stream.start requires {field}"
+                );
+            }
         }
     }
 
