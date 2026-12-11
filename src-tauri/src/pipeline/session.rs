@@ -247,6 +247,10 @@ fn run_audio_worker(
     let mut loudness_tick: u32 = 0;
     let mut anchor: Option<i64> = None;
     let mut next_dry_pad: Option<Instant> = None;
+    // Last pass that popped real samples (dry-pad gate, 2026-12-11):
+    // initialized at worker start so take-start producer spin-up
+    // (~100 ms) never reads as a dead device.
+    let mut last_produced_at = Instant::now();
     let mut reported_gone = [false; 2];
     let mut meter_gate = Throttle::new(METERS_PERIOD);
     let mut state: [(MeterReading, Option<Instant>); 2] =
@@ -375,8 +379,21 @@ fn run_audio_worker(
             // audio stream carries zero packets. Emit one silent chunk
             // per track on the chunk clock instead — present-but-silent
             // is the pad law's promise.
+            //
+            // Gate (2026-12-11 audio-duration investigation): momentary
+            // dryness is NORMAL steady state — the worker drains each
+            // 21 ms PipeWire quantum within a few passes, then polls dry
+            // until the next callback. Padding on every dry poll inserts
+            // extra silent chunks ON TOP of real audio (measured live:
+            // 768 chunks encoded from 527k popped frames in 11.0 s =
+            // ~1.5x packet inflation, audio track longer than video).
+            // Pad only after 250 ms of CONTINUOUS no-production — a
+            // genuinely dead/silent device. Chunk-index pts keep the
+            // padded span on the anchor clock regardless of when the
+            // first pad lands.
             let now = Instant::now();
-            if next_dry_pad.is_some_and(|t| now < t) {
+            let dead = now.duration_since(last_produced_at) >= Duration::from_millis(250);
+            if !dead || next_dry_pad.is_some_and(|t| now < t) {
                 std::thread::sleep(IDLE_POLL);
                 continue;
             }
@@ -387,6 +404,7 @@ fn run_audio_worker(
             }
             next_dry_pad = Some(now + Duration::from_secs_f32(chunk_samples as f32 / 48_000.0));
         } else {
+            last_produced_at = now;
             // Lagging-track pad: a dry track keeps chunk-step with the
             // producing tracks (one silent chunk per pass while behind);
             // pts by chunk index below keeps A/V sync on the anchor.
