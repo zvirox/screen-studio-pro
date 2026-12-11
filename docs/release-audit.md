@@ -117,4 +117,12 @@ Independent local verification of the **published** `v0.1.0-beta.10` assets (dow
 
 Extraction was performed with `ar`/`tar` (.deb), `rpm2cpio` (.rpm), and `tar` (.pkg.tar.zst) — layout is byte-identical in structure across formats.
 
-**Container install/uninstall/upgrade leg:** beta.10 CI already runs per-distro native builds + clean-container smoke (`ubuntu:24.04` / `fedora` / `archlinux`) on the tag run, with signed `SHA256SUMS` published. A documented local container pass (install → `--version`/desktop-entry smoke → uninstall → beta.9→beta.10 upgrade) is still owed; it needs a running container daemon on the test host (`sudo systemctl start docker` — not started during this pass, no passwordless sudo available). Assets for that pass are staged: beta.10 all formats + beta.9 .deb, checksums verified.
+**Container install/uninstall/upgrade leg — DONE 2026-12-11** (rootless Docker 29.10.2 on the test host; system daemon had no socket access for the user). Per distro: install published beta.10 package → `dpkg-query`/`rpm -q`/`pacman -Q` confirms → binaries + desktop entry + icons present → `ldd` reports **0 missing libraries** → `screen-studio-pro --version` prints `screen-studio-pro 0.1.0-beta.10` (exit 0) → uninstall → binary and package record gone.
+
+| Distro (image) | Install | `--version` | Uninstall | Upgrade leg |
+|---|---|---|---|---|
+| Ubuntu 24.04 `.deb` | ✓ (apt, deps resolved from repos) | ✓ beta.10 | ✓ clean | ✓ beta.9 → beta.10 over-install, version tracked at each step, then clean remove |
+| Fedora latest `.rpm` | ✓ (dnf, rc=0) | ✓ beta.10 | ✓ clean (`package … is not installed` after) | — (deb leg covers the path) |
+| Arch latest `.pkg.tar.zst` | ✓ (pacman -U after -Syu, rc=0) | ✓ beta.10 (pacman pkgver `0.1.0-1` per Arch convention; binary reports full beta version) | ✓ clean (`package was not found` after) | — |
+
+Raw logs from the pass were captured locally (`ssp154/logs/{ubuntu,ubuntu-upgrade,fedora,arch}.log` on the test host). Combined with the extraction verification above and the beta.10 CI tag run (per-distro native builds + clean-container tests + signed `SHA256SUMS`), the 15.1 exit gate — `.deb`/`.rpm`/`.pkg.tar.zst` pass clean-container install/uninstall + `ldd` + `--version` — is met for beta.10.
