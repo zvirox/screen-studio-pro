@@ -589,6 +589,9 @@ struct MicUserData {
     ring: Arc<AudioRing>,
     negotiated: Option<NegotiatedAudio>,
     lost: LostSlot,
+    // RNNoise lives in the encode tier (capture/mod.rs gates the module);
+    // count-only builds capture raw (the --no-default-features clippy gate).
+    #[cfg(feature = "encode")]
     denoise: Option<crate::capture::denoise::Denoise>,
     first_callback: bool,
 }
@@ -661,10 +664,13 @@ fn mic_pw_run_loop(
     };
     let mut params = [pod];
 
+    #[cfg(not(feature = "encode"))]
+    let _ = noise_suppression;
     let user_data = MicUserData {
         ring,
         negotiated: None,
         lost: lost_slot.clone(),
+        #[cfg(feature = "encode")]
         denoise: noise_suppression.then(crate::capture::denoise::Denoise::new),
         first_callback: true,
     };
@@ -749,16 +755,23 @@ fn mic_pw_run_loop(
                     "mic capture first callback"
                 );
             }
-            match &mut ud.denoise {
-                Some(dn) => {
-                    let folded = fold_to_stereo(&samples, channels);
-                    let converted = resample_linear(&folded, rate);
-                    let denoised = dn.process(&converted);
-                    if !denoised.is_empty() {
-                        let _ = ud.ring.try_push(&denoised);
+            #[cfg(feature = "encode")]
+            {
+                match &mut ud.denoise {
+                    Some(dn) => {
+                        let folded = fold_to_stereo(&samples, channels);
+                        let converted = resample_linear(&folded, rate);
+                        let denoised = dn.process(&converted);
+                        if !denoised.is_empty() {
+                            let _ = ud.ring.try_push(&denoised);
+                        }
                     }
+                    None => convert_and_push(&ud.ring, &samples, channels, rate),
                 }
-                None => convert_and_push(&ud.ring, &samples, channels, rate),
+            }
+            #[cfg(not(feature = "encode"))]
+            {
+                convert_and_push(&ud.ring, &samples, channels, rate);
             }
         })
         .register()
