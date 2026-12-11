@@ -97,3 +97,24 @@
 | **Flatpak** | Yes | `.github/workflows/release.yml` (`flatpak` job) & `packaging/flatpak/` | **Delete** job & `packaging/flatpak/` (stops 264MB Flatpak bloat) |
 | **AUR Publishing** | No | None | **N/A** |
 | **Checksums** | No | None generated in release | **Add** `SHA256SUMS` + signature |
+
+---
+
+## 9. 15.1 evidence — shipped beta.10 packages (2026-12-11)
+
+The §1–§8 migration above is complete: releases are nfpm-only (`.deb` / `.rpm` / `.pkg.tar.zst` + `SHA256SUMS` + detached `.sig`); AppImage/Flatpak/AUR jobs were retired (PLAN §Phase 15 note, commit `4839cb3`).
+
+Independent local verification of the **published** `v0.1.0-beta.10` assets (downloaded from GitHub Releases, `sha256sum -c SHA256SUMS` → all OK):
+
+| Check | .deb | .rpm | .pkg.tar.zst |
+|---|---|---|---|
+| `usr/bin/screen-studio-pro` (ELF x86-64 pie, exec) | ✓ | ✓ | ✓ |
+| `usr/bin/ssp-mux` (exec) | ✓ | ✓ | ✓ |
+| `usr/share/applications/screen-studio-pro.desktop` (`Exec=screen-studio-pro %U`, `Icon=screen-studio-pro`) | ✓ | ✓ | ✓ |
+| Icons 32/128/256/512 hicolor | ✓ | ✓ | ✓ |
+| License file shipped | ✓ (`usr/share/doc/...`) | ✓ | ✓ (`usr/share/licenses/...`) |
+| Declared deps sane | ✓ (`libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libpipewire-0.3-0`, `ffmpeg`, `libasound2t64 \| libasound2`, …) | ✓ (nfpm-generated) | ✓ (`webkit2gtk-4.1`, `gtk3`, `pipewire`, `ffmpeg`, `alsa-lib`, …) |
+
+Extraction was performed with `ar`/`tar` (.deb), `rpm2cpio` (.rpm), and `tar` (.pkg.tar.zst) — layout is byte-identical in structure across formats.
+
+**Container install/uninstall/upgrade leg:** beta.10 CI already runs per-distro native builds + clean-container smoke (`ubuntu:24.04` / `fedora` / `archlinux`) on the tag run, with signed `SHA256SUMS` published. A documented local container pass (install → `--version`/desktop-entry smoke → uninstall → beta.9→beta.10 upgrade) is still owed; it needs a running container daemon on the test host (`sudo systemctl start docker` — not started during this pass, no passwordless sudo available). Assets for that pass are staged: beta.10 all formats + beta.9 .deb, checksums verified.
