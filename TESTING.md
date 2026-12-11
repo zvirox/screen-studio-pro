@@ -283,7 +283,7 @@ Run on: KDE Plasma Wayland (tested baseline), Arch + Hyprland, Fedora, plus niri
 - [x] Phase 9 automated SIGKILL gate: `sigkill_parent_leaves_probeable_file` re-execs the test harness, kills the real parent with `kill -9`, and ffprobes the orphaned `ssp-mux` child's finalized file. `mpv` full-seek playback remains a human gate.
 - [x] VAAPI real encoding verification (2026-11-25, TigerLake Iris Xe): real `h264_vaapi` take ffprobed as h264/yuv420p in MKV and hybrid MP4; release perf take measured 0% steady drops, 126 MiB RSS, 10.6 ms A/V drift (PRD §8 short-take gates pass). Shortened soak (5 × 60 s) held 0 drops/take, 113–128 MiB RSS and 10.66 ms drift with flat threads.
 - [ ] NVENC real encoding verification — compiles and probes, but this host has no NVIDIA device; needs an NVIDIA test machine (no performance claim here)
-- [ ] Multi-compositor live runs (Hyprland, niri, MangoWC, X11) for Window/Region capture, HUD overlay stacking, and GlobalShortcuts
+- [ ] Multi-compositor live runs (Hyprland, niri, MangoWC, X11) for Window/Region capture, HUD overlay stacking, and GlobalShortcuts — **scoped 2026-12-11:** host inventory shows only the KDE/plasma session + gtk/kde portal backends installed (no Hyprland/niri/MangoWC/sway/cage/weston/labwc binaries anywhere); rows cannot be observed here without installing compositors + backends and running live sessions. App-side gating verified by inspection (`windowCapture` only on kde/plasma desktop strings; screencast always offered). Full scope + per-compositor checklist in `docs/portal-support.md` §"Host inventory & matrix scope". Remains a human/session gate.
 
 **UI, accessibility & Linear lock**
 

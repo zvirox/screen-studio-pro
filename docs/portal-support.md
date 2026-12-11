@@ -26,9 +26,47 @@ Repro of any anomaly: ...
 Logged: <date, app build>
 ```
 
+## Host inventory & matrix scope (2026-12-11)
+
+Scoping pass for the multi-compositor matrix (TESTING.md residual item). This
+host (CachyOS, x86_64) currently has exactly **one** session available:
+
+- Sessions: `plasma.desktop` only (`/usr/share/wayland-sessions/`); no X11 session files.
+- Compositor binaries present: `kwin_wayland` only — no Hyprland, niri, MangoWC,
+  sway, cage, weston, or labwc anywhere in `/usr/bin` or `~/.cargo/bin`.
+- Portal backends installed: `gtk`, `kde`, `kwallet`, `plasmanotify`
+  (`xdg-desktop-portal` 1.22.1, `-gtk` 1.15.3, `-kde` 6.8.4 via pacman).
+
+Consequences, stated plainly:
+
+1. **The Hyprland / niri / MangoWC / X11 rows cannot be observed on this host
+   as-is.** Each needs its compositor + matching portal backend installed and a
+   live session (nested/headless compositor runs do not exercise the real
+   portal screencast path against a physical output in any way we've
+   validated). This remains a human/session gate, not a code task.
+2. **App-side gating today** (`system_capabilities`, `ipc/commands.rs`):
+   `portal.windowCapture` is `true` only when `XDG_CURRENT_DESKTOP` contains
+   `kde` or `plasma` (lowercased); everywhere else the Window chip hides and
+   monitor capture is the only offer. `portal.screencast` is always `true`
+   (the portal request itself decides at runtime). Flipping window capture on
+   for another compositor before a live run there would be an unproven claim —
+   deliberately not done.
+3. **Per-compositor verification checklist** (when a session exists): install
+   the compositor's portal backend, log in, then run the template below —
+   monitor capture, window capture (if the backend advertises WINDOW source
+   types), region/cursor modes, restore-token behavior, global-shortcuts
+   portal (KDE dialog shows `None` until assigned in-dialog — a known KDE
+   quirk, see TESTING.md hotkey entry), picker contents, HUD overlay stacking,
+   and tray presence/absence. Backend packages to confirm **at test time**
+   against each compositor's current docs (not asserted here): Hyprland →
+   `xdg-desktop-portal-hyprland`; wlroots-family (sway/labwc/MangoWC) →
+   `xdg-desktop-portal-wlr`; niri → per niri's portal documentation at test
+   time; X11 → `xdg-desktop-portal-gtk` screencast behavior on the X11 session.
+
 ## Hyprland
 
-*Not yet observed — first capture run pending (task 1.1).*
+*Not yet observed — first capture run pending (task 1.1). No Hyprland binary or
+portal backend on the test host as of 2026-12-11 (see scope note above).*
 
 ## KDE Plasma (Wayland)
 
