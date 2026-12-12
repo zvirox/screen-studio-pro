@@ -80,7 +80,7 @@ screen-studio-pro/
         │                           #   finalizes on EOF. Also #[path]-included by muxer.rs so both
         │                           #   sides share ONE wire definition.
         ├── lib.rs                  # setup, tracing bootstrap, Tauri invoke handler registration
-        ├── starship_bridge.rs      # Phase 8: manifest publisher + UDS bridge, AppState-backed tools
+        ├── starship_bridge.rs      # Phase 8: manifest publisher + UDS bridge, AppState-backed tools; v1.17.0: headless --mcp stdio loop (status tools only)
         ├── remote/                 # Phase 14.2: optional loopback-only companion WS server
         │   ├── mod.rs              # service handle, start/shutdown, shared tool dispatcher facade
         │   └── ws.rs               # RFC 6455 frames, batch protocol, event forwarding, loopback trust boundary

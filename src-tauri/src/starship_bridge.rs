@@ -54,8 +54,9 @@ fn manifest() -> AppManifest {
         version: ssp_version(),
         binary_path: BINARY_PATH.to_owned(),
         launch_args: Vec::new(),
-        // No headless stdio mode is shipped; UDS is the only live surface.
-        mcp_cli_args: Vec::new(),
+        // Headless stdio MCP (`--mcp`) serves status tools without a GUI
+        // session; UDS remains the full-fidelity live surface (API §7).
+        mcp_cli_args: vec!["--mcp".to_owned()],
         socket_path: Some(bridge_dir().join("ssp.sock").to_string_lossy().to_string()),
         capabilities: json!({
             "screenRecording": cfg!(feature = "encode"),
@@ -583,6 +584,134 @@ pub fn shutdown(app: &tauri::AppHandle) {
     }
 }
 
+// ── Headless stdio MCP (`--mcp`, API §7) ─────────────────────────────────
+//
+// Starship Control's contract probe (and other MCP hosts) speak to the
+// binary over stdio with no GUI session. This loop mirrors the ATP
+// headless pattern: newline-delimited JSON-RPC 2.0 on stdout, diagnostics
+// on stderr only. Only the read-only status tools answer with values —
+// honestly reporting that no capture/broadcast session exists headless —
+// every GUI-backed tool fails with a typed JSON-RPC error instead of
+// inventing a result. The UDS bridge above remains the full surface.
+
+fn mcp_ok(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn mcp_err(id: Value, code: i64, message: String) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+/// Pure request → response mapping for the headless loop (unit-tested).
+/// Returns `None` for notifications (requests without an `id`).
+pub fn mcp_stdio_response(request: &Value) -> Option<Value> {
+    let id = request.get("id")?;
+    let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+    match method {
+        "initialize" => Some(mcp_ok(
+            id.clone(),
+            json!({
+                "capabilities": { "tools": { "listChanged": false } },
+                "protocolVersion": "2024-11-05",
+                "serverInfo": { "name": "ScreenStudio Pro", "version": ssp_version() },
+            }),
+        )),
+        "starship/hello" => Some(mcp_ok(
+            id.clone(),
+            json!({
+                "appId": APP_ID,
+                "name": "ScreenStudio Pro",
+                "version": ssp_version(),
+                "tools": tool_definitions(),
+            }),
+        )),
+        "tools/list" => Some(mcp_ok(id.clone(), json!({ "tools": tool_definitions() }))),
+        "ping" => Some(mcp_ok(id.clone(), json!({}))),
+        "tools/call" => {
+            let name = request
+                .get("params")
+                .and_then(|p| p.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            match headless_tool_call(name) {
+                Ok(result) => Some(mcp_ok(id.clone(), result)),
+                Err(message) => Some(mcp_err(id.clone(), -32001, message)),
+            }
+        }
+        other => Some(mcp_err(
+            id.clone(),
+            -32601,
+            format!("Method not found: {other}"),
+        )),
+    }
+}
+
+fn headless_tool_call(name: &str) -> Result<Value, String> {
+    match name {
+        // Same field shape as the GUI dispatch reply, honestly empty:
+        // headless there is no selected source and no take can exist.
+        "ssp.capture.status" => Ok(json!({
+            "sourceReady": false,
+            "recordingId": null,
+            "paused": false,
+            "ended": false,
+            "pendingSave": false,
+            "headless": true,
+        })),
+        #[cfg(feature = "encode")]
+        "ssp.stream.status" => Ok(json!({
+            "phase": "idle",
+            "elapsedMs": 0,
+            "bitrateKbps": 0,
+            "droppedFrames": 0,
+            "reason": null,
+            "headless": true,
+        })),
+        _ if tool_definitions().iter().any(|tool| tool.name == name) => Err(format!(
+            "Tool '{name}' requires the running GUI app; \
+             headless --mcp serves status tools only. \
+             Launch ScreenStudio Pro without --mcp to use it."
+        )),
+        other => Err(format!("Unknown tool: {other}")),
+    }
+}
+
+/// Runs the headless stdio loop until stdin closes. Publishes the manifest
+/// first (same file the GUI bridge writes) so discovery finds this binary.
+pub fn run_stdio_mcp() {
+    if let Err(err) = starship_plugin::write_manifest(&manifest()) {
+        eprintln!("[SSP-MCP] manifest publish failed: {err}");
+    }
+    eprintln!("[SSP-MCP] Headless stdio loop initialized. Ready for JSON-RPC 2.0 messages.");
+
+    use std::io::{BufRead, Write};
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else {
+            eprintln!("[SSP-MCP] stdin read error; exiting");
+            break;
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Value>(trimmed) {
+            Ok(request) => mcp_stdio_response(&request),
+            Err(err) => Some(mcp_err(Value::Null, -32700, format!("Parse error: {err}"))),
+        };
+        if let Some(response) = response
+            && let Ok(mut bytes) = serde_json::to_vec(&response)
+        {
+            bytes.push(b'\n');
+            if stdout.write_all(&bytes).is_err() || stdout.flush().is_err() {
+                break;
+            }
+        }
+    }
+    eprintln!("[SSP-MCP] stdin closed; exiting");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,7 +722,7 @@ mod tests {
         assert_eq!(value.app_id, APP_ID);
         assert_eq!(value.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(value.binary_path, BINARY_PATH);
-        assert!(value.mcp_cli_args.is_empty());
+        assert_eq!(value.mcp_cli_args, vec!["--mcp".to_owned()]);
         assert!(
             value
                 .socket_path
@@ -642,5 +771,73 @@ mod tests {
     fn peer_uid_predicate_accepts_only_the_owner() {
         assert!(uid_allowed(1000, 1000));
         assert!(!uid_allowed(1001, 1000));
+    }
+
+    #[test]
+    fn headless_stdio_answers_hello_list_and_status() {
+        let hello = mcp_stdio_response(&json!({
+            "jsonrpc": "2.0", "id": 1, "method": "starship/hello", "params": {}
+        }))
+        .expect("hello response");
+        assert_eq!(hello["result"]["appId"], "ssp");
+        assert!(
+            hello["result"]["tools"]
+                .as_array()
+                .is_some_and(|t| !t.is_empty())
+        );
+
+        let list = mcp_stdio_response(&json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}
+        }))
+        .expect("list response");
+        let names: Vec<&str> = list["result"]["tools"]
+            .as_array()
+            .expect("tools array")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(names.contains(&"ssp.capture.status"));
+
+        let status = mcp_stdio_response(&json!({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": { "name": "ssp.capture.status", "arguments": {} }
+        }))
+        .expect("status response");
+        assert_eq!(status["result"]["headless"], true);
+        assert_eq!(status["result"]["recordingId"], Value::Null);
+    }
+
+    #[test]
+    fn headless_stdio_rejects_gui_tools_and_unknowns() {
+        // GUI-backed tools fail honestly instead of inventing results.
+        #[cfg(feature = "encode")]
+        {
+            let gui = mcp_stdio_response(&json!({
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": { "name": "ssp.capture.start_recording", "arguments": {} }
+            }))
+            .expect("gui tool response");
+            assert_eq!(gui["error"]["code"], -32001);
+        }
+        let unknown = mcp_stdio_response(&json!({
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": { "name": "ssp.nope", "arguments": {} }
+        }))
+        .expect("unknown tool response");
+        assert_eq!(unknown["error"]["code"], -32001);
+
+        let bad_method = mcp_stdio_response(&json!({
+            "jsonrpc": "2.0", "id": 6, "method": "bogus/method", "params": {}
+        }))
+        .expect("bad method response");
+        assert_eq!(bad_method["error"]["code"], -32601);
+
+        // Notifications (no id) get no response.
+        assert!(
+            mcp_stdio_response(&json!({
+                "jsonrpc": "2.0", "method": "notifications/initialized", "params": {}
+            }))
+            .is_none()
+        );
     }
 }

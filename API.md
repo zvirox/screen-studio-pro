@@ -1,6 +1,8 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.16.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.17.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.17.0 (Starship 17.36, MINOR — additive):** the §7 bridge gains a headless stdio mode: `screen-studio-pro --mcp` serves newline-delimited JSON-RPC 2.0 on stdout (diagnostics on stderr only) with no GUI boot — `initialize`, `starship/hello`, `tools/list`, `ping`, `tools/call`. Headless `tools/call` answers only the read-only status tools (`ssp.capture.status`, `ssp.stream.status`) with the GUI reply shape honestly empty (`recordingId: null`, `headless: true`); every GUI-backed tool fails with JSON-RPC `-32001` instead of inventing a result, unknown methods/tools keep `-32601`. The manifest now advertises `mcpCliArgs: ["--mcp"]`. UDS (§7) and WS (§8) surfaces are unchanged.
 
 **v1.16.0 (Phase 16.5, MINOR — additive):** the external bridges (§7 UDS + §8 WS, one shared dispatcher) gain three broadcast tools mirroring the existing `stream_start` / `stream_stop` / `stream_status` IPC commands exactly: `ssp.stream.status`, `ssp.stream.start` (`{endpoint, key, preset, kbps}` — same destination validation, profile/bitrate bounds, active-source requirement and recording⇄broadcast mutual exclusion as the webview path), and `ssp.stream.stop`. The stream key transits only the authenticated local surfaces, is never persisted (M15 session-only law unchanged) and never logged (task history stores tool names; errors carry codes/messages only). No existing tool, command, event, payload field, default or error code changed shape; `stream/ended` event semantics unchanged.
 
@@ -592,7 +594,7 @@ Phase 8 adds a second local surface for Starship Control. It is **not** an HTTP 
 - Socket: `$XDG_RUNTIME_DIR/starship/bridges/ssp.sock`, newline-delimited JSON-RPC 2.0.
 - Manifest: `$XDG_DATA_HOME/starship/plugins/ssp.json`, published at boot and removed on clean exit.
 - Peer policy: `SO_PEERCRED` uid must equal the app process uid. Cross-user clients are rejected before any request is parsed.
-- No `--mcp` stdio mode ships; `mcpCliArgs` is empty, so the manifest never advertises an unimplemented entry point.
+- Headless stdio mode (v1.17.0): `screen-studio-pro --mcp` serves the same JSON-RPC methods over stdin/stdout with no GUI session (newline-delimited; diagnostics on stderr). It publishes the same manifest with `mcpCliArgs: ["--mcp"]`. Headless `tools/call` answers only `ssp.capture.status` / `ssp.stream.status` (honestly empty replies, `headless: true`); GUI-backed tools return JSON-RPC `-32001`. The UDS bridge remains the full-fidelity surface.
 
 ### Methods
 
