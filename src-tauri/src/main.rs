@@ -7,5 +7,11 @@ fn main() {
         return;
     }
 
+    // Headless Starship MCP mode (API §7): JSON-RPC on stdout, no GUI boot.
+    if std::env::args().any(|arg| arg == "--mcp") {
+        screen_studio_pro_lib::starship_bridge::run_stdio_mcp();
+        return;
+    }
+
     screen_studio_pro_lib::run()
 }
