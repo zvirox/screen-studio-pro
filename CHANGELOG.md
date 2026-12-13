@@ -4,6 +4,16 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+## [0.1.0-beta.12] - 2026-12-13
+
+### Added
+
+- **Headless Starship `--mcp` Stdio Mode (`API v1.17.0`):** Dispatches `screen-studio-pro --mcp` cleanly before GUI/tray boot to serve real `AppState`/bridge capabilities over newline-delimited JSON-RPC alongside the live GUI Unix domain socket bridge (`ssp.sock` + `ssp.json`).
+
+### Fixed
+
+- Gated RNNoise denoise references behind the `encode` feature flag so non-encode builds compile cleanly.
+
 ## [0.1.0-beta.11] - 2026-12-11
 
 ### Fixed

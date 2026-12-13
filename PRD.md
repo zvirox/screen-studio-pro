@@ -1,6 +1,6 @@
 # PRD — ScreenStudio Pro
 
-**Status:** Beta v0.1 (`0.1.0-beta.11` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-11
+**Status:** Beta v0.1 (`0.1.0-beta.12` codebase active) · **Owner:** zvirox · **Updated:** 2026-12-13
 
 ---
 
