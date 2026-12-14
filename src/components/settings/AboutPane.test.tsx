@@ -20,7 +20,17 @@ describe("AboutPane (§6.4 / 6.1)", () => {
           compositor: "kwin_wayland",
           windowCapture: true,
         },
-        version: { app: "0.1.0-beta.9", ipcContract: "1.16.0" },
+        version: { app: "0.1.0-beta.9", ipcContract: "1.18.0" },
+        codecs: {
+          vaapi: { h264: true, hevc: true, av1: true },
+          nvenc: { h264: false, hevc: false, av1: false },
+          software: { h264: true, hevc: false, av1: false },
+        },
+        protocols: { rtmp: true, rtmps: true, srt: false },
+        virtualCamera: false,
+        echoCancelModule: true,
+        inputAccess: false,
+        secretService: true,
       },
     });
   });
@@ -33,7 +43,7 @@ describe("AboutPane (§6.4 / 6.1)", () => {
 
   it("renders IPC contract version", () => {
     render(<AboutPane />);
-    expect(screen.getAllByText("1.16.0").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("1.18.0").length).toBeGreaterThanOrEqual(2);
   });
 
   it("renders capability matrix", () => {

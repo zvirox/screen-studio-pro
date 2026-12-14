@@ -1,6 +1,8 @@
 # API.md — ScreenStudio Pro IPC Contract
 
-**Version:** 1.17.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+**Version:** 1.18.0 · **Authority chain:** PRD.md (features) → ARCHITECTURE.md (§3/§4 IPC law) → this file (the full surface)
+
+**v1.18.0 (Advanced A0.2 capability probes, MINOR — additive):** `cmd://system_capabilities` gains additive probe fields: `codecs` (per-backend H.264/HEVC/AV1 library presence — `vaapi`/`nvenc`/`software`, distinct from `encoders[].available`, which stays the app's usable-backend truth), `protocols` (`rtmp`/`rtmps`/`srt` libavformat registration), `virtualCamera` (v4l2loopback module loaded), `echoCancelModule` (PipeWire echo-cancel module installed), `inputAccess` (a `/dev/input/event*` node is openable read-only), and `secretService` (an `org.freedesktop.secrets` provider is installed/activatable). No existing command, field, event or error changed shape. Also repairs pin drift: v1.17.0 (stdio `--mcp`) bumped this header without updating the two code pins; all three places now read 1.18.0.
 
 **v1.17.0 (Starship 17.36, MINOR — additive):** the §7 bridge gains a headless stdio mode: `screen-studio-pro --mcp` serves newline-delimited JSON-RPC 2.0 on stdout (diagnostics on stderr only) with no GUI boot — `initialize`, `starship/hello`, `tools/list`, `ping`, `tools/call`. Headless `tools/call` answers only the read-only status tools (`ssp.capture.status`, `ssp.stream.status`) with the GUI reply shape honestly empty (`recordingId: null`, `headless: true`); every GUI-backed tool fails with JSON-RPC `-32001` instead of inventing a result, unknown methods/tools keep `-32601`. The manifest now advertises `mcpCliArgs: ["--mcp"]`. UDS (§7) and WS (§8) surfaces are unchanged.
 
@@ -412,7 +414,7 @@ Trashing is recoverable from the desktop Trash; permanent purge (empty-trash) re
 #### `cmd://system_capabilities`
 
 - **Method:** command · **PRD:** M8/M12 · **DB:** — · **Flag:** ⚠
-- **Purpose:** cold-start probe result: available encoders, portal support matrix, global-shortcut availability — drives the encoder chip and the §6.1 fallback warning.
+- **Purpose:** cold-start probe result: available encoders, portal support matrix, global-shortcut availability — drives the encoder chip and the §6.1 fallback warning. Since v1.18.0 it also carries the Advanced feature probes below (A0.2), which UI surfaces read to disable controls **with a reason** instead of failing at use time.
 - Body: `{}` → **200:**
 
 ```json
@@ -422,10 +424,27 @@ Trashing is recoverable from the desktop Trash; permanent purge (empty-trash) re
     { "backend": "nvenc", "isHardware": true, "available": false },
     { "backend": "x264", "isHardware": false, "available": true }
   ],
-  "portal": { "screencast": true, "globalShortcuts": "partial", "compositor": "hyprland" },
-  "version": { "app": "0.0.1-alpha.1", "ipcContract": "1.2.0" }
+  "portal": { "screencast": true, "globalShortcuts": "partial", "compositor": "hyprland", "windowCapture": false },
+  "codecs": {
+    "vaapi": { "h264": true, "hevc": true, "av1": false },
+    "nvenc": { "h264": false, "hevc": false, "av1": false },
+    "software": { "h264": true, "hevc": false, "av1": false }
+  },
+  "protocols": { "rtmp": true, "rtmps": true, "srt": false },
+  "virtualCamera": false,
+  "echoCancelModule": true,
+  "inputAccess": false,
+  "secretService": true,
+  "version": { "app": "0.1.0-beta.11", "ipcContract": "1.18.0" }
 }
 ```
+
+- **`codecs` (v1.18.0):** which encoder *libraries* the linked FFmpeg offers, probed by name (`h264_vaapi`/`hevc_vaapi`/`av1_vaapi`, `h264_nvenc`/`hevc_nvenc`/`av1_nvenc`, `libx264`/`libx265`/`libsvtav1`). This is library presence, **not** usability: `encoders[].available` remains the app's backend truth (e.g. NVENC library present but backend unavailable until init lands). A `--no-default-features` build reports all-false (no encode probes). Consumers combine both: offer a codec only where the library exists *and* the backend is available.
+- **`protocols` (v1.18.0):** whether libavformat has the `rtmp`/`rtmps`/`srt` URL protocols registered (drives streaming-destination availability in Advanced A6).
+- **`virtualCamera` (v1.18.0):** `true` iff the `v4l2loopback` kernel module is loaded (A8.8 gate; a plain webcam does not count).
+- **`echoCancelModule` (v1.18.0):** `true` iff PipeWire's echo-cancel module library is installed (A2.2 option A gate).
+- **`inputAccess` (v1.18.0):** `true` iff any `/dev/input/event*` node opens read-only for this user (A7 cursor-input gate; opening does not consume events).
+- **`secretService` (v1.18.0):** `true` iff an `org.freedesktop.secrets` provider service definition is installed (A6.3 key-vault gate; says nothing about unlock state).
 
 #### `cmd://autoconfig_recommend`
 

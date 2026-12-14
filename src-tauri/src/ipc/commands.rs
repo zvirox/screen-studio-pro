@@ -16,7 +16,7 @@ API.md §2 minus the prefix. */
 
 /// The pinned IPC contract version — API §5.1: versioned as a whole; the
 /// webview carries the same constant in `types/ipc.ts` and gates boot on it.
-pub const IPC_CONTRACT_VERSION: &str = "1.16.0";
+pub const IPC_CONTRACT_VERSION: &str = "1.18.0";
 
 /// `cmd://ipc_hello` — minimal handshake returning the contract version.
 #[derive(Debug, Clone, Serialize)]
@@ -93,12 +93,117 @@ pub struct VersionInfo {
     pub ipc_contract: &'static str,
 }
 
+/// A0.2 (API v1.18.0): per-backend codec *library* presence. Distinct
+/// from `encoders[].available` (the app's usable-backend truth): a codec
+/// listed here exists in the linked FFmpeg, whether or not its backend
+/// init path is wired. Consumers combine both.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecSet {
+    pub h264: bool,
+    pub hevc: bool,
+    pub av1: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecMap {
+    pub vaapi: CodecSet,
+    pub nvenc: CodecSet,
+    pub software: CodecSet,
+}
+
+/// A0.2: libavformat URL-protocol registration (streaming gates, A6).
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtocolMap {
+    pub rtmp: bool,
+    pub rtmps: bool,
+    pub srt: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub encoders: Vec<EncoderCapability>,
     pub portal: PortalStatus,
     pub version: VersionInfo,
+    pub codecs: CodecMap,
+    pub protocols: ProtocolMap,
+    pub virtual_camera: bool,
+    pub echo_cancel_module: bool,
+    pub input_access: bool,
+    pub secret_service: bool,
+}
+
+/// A0.2 probe seam: encoder-by-name presence in the linked libavcodec.
+/// Count-only builds have no FFmpeg — every probe reads false (the
+/// documented API behaviour), never a fabricated true.
+#[cfg(feature = "encode")]
+fn encoder_present(name: &str) -> bool {
+    ffmpeg_next::encoder::find_by_name(name).is_some()
+}
+
+#[cfg(not(feature = "encode"))]
+fn encoder_present(_name: &str) -> bool {
+    false
+}
+
+#[cfg(feature = "encode")]
+fn protocol_present(name: &str) -> bool {
+    // avio_find_protocol_name resolves a URL's registered protocol or
+    // returns null; a synthetic loopback URL keeps this side-effect free.
+    let url = format!("{name}://127.0.0.1/probe");
+    let Ok(c_url) = std::ffi::CString::new(url) else {
+        return false;
+    };
+    // SAFETY: c_url outlives the call; the returned pointer is only
+    // null-checked, never dereferenced.
+    unsafe { !ffmpeg_next::ffi::avio_find_protocol_name(c_url.as_ptr()).is_null() }
+}
+
+#[cfg(not(feature = "encode"))]
+fn protocol_present(_name: &str) -> bool {
+    false
+}
+
+/// A0.2 feature probes (filesystem truth, no side effects beyond the
+/// open-and-drop input check, which consumes no events).
+fn probe_virtual_camera() -> bool {
+    std::path::Path::new("/sys/module/v4l2_loopback").exists()
+}
+
+fn probe_echo_cancel_module() -> bool {
+    [
+        "/usr/lib/pipewire-0.3/libpipewire-module-echo-cancel.so",
+        "/usr/lib64/pipewire-0.3/libpipewire-module-echo-cancel.so",
+        "/usr/lib/x86_64-linux-gnu/pipewire-0.3/libpipewire-module-echo-cancel.so",
+        "/usr/local/lib/pipewire-0.3/libpipewire-module-echo-cancel.so",
+    ]
+    .iter()
+    .any(|path| std::path::Path::new(path).exists())
+}
+
+fn probe_input_access() -> bool {
+    let Ok(entries) = std::fs::read_dir("/dev/input") else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_name().to_string_lossy().starts_with("event")
+            && std::fs::File::open(entry.path()).is_ok()
+    })
+}
+
+fn probe_secret_service() -> bool {
+    // gnome-keyring ships org.freedesktop.secrets.service; KDE's
+    // ksecretd registers the same name via its compat service file
+    // (live-verified 2026-12-14: NameHasOwner org.freedesktop.secrets).
+    [
+        "/usr/share/dbus-1/services/org.freedesktop.secrets.service",
+        "/usr/share/dbus-1/services/org.kde.secretservicecompat.service",
+    ]
+    .iter()
+    .any(|path| std::path::Path::new(path).exists())
 }
 
 // Cold-start probe (API §2.5). Real encoder detection for 3.3.
@@ -162,6 +267,34 @@ fn probe_capabilities() -> Capabilities {
             app: env!("CARGO_PKG_VERSION"),
             ipc_contract: IPC_CONTRACT_VERSION,
         },
+        // A0.2: pure library-presence probes (see CodecSet doc); device
+        // usability stays in `encoders[].available` above.
+        codecs: CodecMap {
+            vaapi: CodecSet {
+                h264: encoder_present("h264_vaapi"),
+                hevc: encoder_present("hevc_vaapi"),
+                av1: encoder_present("av1_vaapi"),
+            },
+            nvenc: CodecSet {
+                h264: encoder_present("h264_nvenc"),
+                hevc: encoder_present("hevc_nvenc"),
+                av1: encoder_present("av1_nvenc"),
+            },
+            software: CodecSet {
+                h264: encoder_present("libx264"),
+                hevc: encoder_present("libx265"),
+                av1: encoder_present("libsvtav1"),
+            },
+        },
+        protocols: ProtocolMap {
+            rtmp: protocol_present("rtmp"),
+            rtmps: protocol_present("rtmps"),
+            srt: protocol_present("srt"),
+        },
+        virtual_camera: probe_virtual_camera(),
+        echo_cancel_module: probe_echo_cancel_module(),
+        input_access: probe_input_access(),
+        secret_service: probe_secret_service(),
     }
 }
 
@@ -1259,6 +1392,27 @@ mod tests {
         assert_eq!(v["version"]["app"], env!("CARGO_PKG_VERSION"));
         assert!(v["portal"]["compositor"].is_string());
         assert!(v["encoders"][0]["isHardware"].is_boolean());
+        // A0.2 additive probes: shape present, values are host truth
+        // (asserted structurally, never against this machine's answers).
+        for backend in ["vaapi", "nvenc", "software"] {
+            for codec in ["h264", "hevc", "av1"] {
+                assert!(
+                    v["codecs"][backend][codec].is_boolean(),
+                    "codecs.{backend}.{codec} must be a boolean probe"
+                );
+            }
+        }
+        for proto in ["rtmp", "rtmps", "srt"] {
+            assert!(v["protocols"][proto].is_boolean());
+        }
+        for flag in [
+            "virtualCamera",
+            "echoCancelModule",
+            "inputAccess",
+            "secretService",
+        ] {
+            assert!(v[flag].is_boolean(), "{flag} must be a boolean probe");
+        }
     }
 
     #[cfg(feature = "encode")]

@@ -129,6 +129,16 @@ describe("CaptureInspector (Stage v3.4 Left Floating Inspector Deck)", () => {
           { backend: "x264", isHardware: false, available: true },
         ],
         version: { app: "0.0.1", ipcContract: "1.0.0" },
+        codecs: {
+          vaapi: { h264: true, hevc: true, av1: true },
+          nvenc: { h264: false, hevc: false, av1: false },
+          software: { h264: true, hevc: false, av1: false },
+        },
+        protocols: { rtmp: true, rtmps: true, srt: false },
+        virtualCamera: false,
+        echoCancelModule: true,
+        inputAccess: false,
+        secretService: true,
       },
     });
 

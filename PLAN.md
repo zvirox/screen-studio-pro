@@ -656,7 +656,7 @@ Full task-by-task plan: **[ADVANCED-PLAN.md](ADVANCED-PLAN.md)** (baseline `e048
 
 | Phase | Theme | Depends on | Status |
 |---|---|---|---|
-| 0 | Scope/contract reconciliation, test harness, capability probes | — | ◐ **A0.1 done 2026-12-14** (PRD A-series + N1/N4 amendments, AGENTS §1/§4.8 exception, DESIGN §4.4 note); A0.2–A0.4 pending |
+| 0 | Scope/contract reconciliation, test harness, capability probes | — | ◐ **A0.1 done 2026-12-14** (PRD A-series + N1/N4 amendments, AGENTS §1/§4.8 exception, DESIGN §4.4 note); **A0.2 done 2026-12-14** (API 1.18.0 capability probes: codecs/protocols/virtualCamera/echoCancelModule/inputAccess/secretService, live-verified vs shell ground truth); A0.3–A0.4 pending |
 | 1 | Video engine: HEVC/AV1, rate control, custom resolution, 24–144 fps | 0 | ☐ Planned |
 | 2 | Audio engine: filters, real echo-cancel, per-app capture, sync offset, track matrix | 0 | ☐ Planned (echo-cancel dep needs approval) |
 | 3 | Capture ergonomics: screenshot, countdown/limits/scheduler, drag-region, hotkeys, cursor visibility | 0 | ☐ Planned |

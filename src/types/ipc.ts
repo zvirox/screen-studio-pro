@@ -1,4 +1,4 @@
-/* Contract mirror of API.md v1.16.0 — the webview half of ARCHITECTURE §2's
+/* Contract mirror of API.md v1.18.0 — the webview half of ARCHITECTURE §2's
    `types/ipc.ts` ↔ `src-tauri/ipc/` pairing (TESTING §1 P1: #1 breakage risk).
    JSON-projection law (API §5.2): Rust truth is a superset — consumers must
    tolerate unknown/additional fields; this file pins the webview's subset.
@@ -6,7 +6,7 @@
 
    `ipcContract` pins the whole contract (API §5.1); the Rust twin is
    `ipc/commands.rs::IPC_CONTRACT_VERSION`. Bump both, and API.md, together. */
-export const IPC_CONTRACT_VERSION = "1.16.0";
+export const IPC_CONTRACT_VERSION = "1.18.0";
 
 /* ---------- §1 Standard Error Format ---------- */
 
@@ -52,10 +52,42 @@ export interface VersionInfo {
   ipcContract: string;
 }
 
+/** A0.2 (API v1.18.0): per-backend codec library presence. */
+export interface CodecSet {
+  h264: boolean;
+  hevc: boolean;
+  av1: boolean;
+}
+
+export interface CodecMap {
+  vaapi: CodecSet;
+  nvenc: CodecSet;
+  software: CodecSet;
+}
+
+/** A0.2: libavformat URL-protocol registration. */
+export interface ProtocolMap {
+  rtmp: boolean;
+  rtmps: boolean;
+  srt: boolean;
+}
+
 export interface Capabilities {
   encoders: EncoderCapability[];
   portal: PortalStatus;
   version: VersionInfo;
+  /** A0.2: codec library presence per backend (distinct from `encoders[].available`). */
+  codecs: CodecMap;
+  /** A0.2: registered streaming protocols. */
+  protocols: ProtocolMap;
+  /** A0.2: v4l2loopback kernel module loaded. */
+  virtualCamera: boolean;
+  /** A0.2: PipeWire echo-cancel module installed. */
+  echoCancelModule: boolean;
+  /** A0.2: a /dev/input/event* node opens read-only for this user. */
+  inputAccess: boolean;
+  /** A0.2: an org.freedesktop.secrets provider is installed. */
+  secretService: boolean;
 }
 
 /** 12.3: first-run auto-configuration recommendation (Rust `AutoConfigRecommendation`). */
