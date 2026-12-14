@@ -650,6 +650,28 @@ Source: `REAOS.md` (reverse-engineering study of an installed production recorde
 
 ---
 
+### Phase 17 — Advanced features (planned 2026-12-13, not yet started)
+
+Full task-by-task plan: **[ADVANCED-PLAN.md](ADVANCED-PLAN.md)** (baseline `e048ec8`; tree has since moved to beta.12 prep — seam line numbers may drift, re-verify per task). The plan carries an explicit **scope override** (owner decision 2026-12-13): PRD non-goals N1 (scene compositor) and N4 (editor, limited to trim/export) and AGENTS §4.8 "no V2 early" are overruled for these scheduled tasks; N3 (Linux-only) and N6 (no cloud/telemetry) stay. **Task 0.1 must record this in PRD.md/AGENTS.md/DESIGN.md before any Phase 1+ code (§6 stop-and-ask otherwise).** Known correction to the plan text: release profile is `panic = "unwind"` (deliberate since audit Phase 5), not `"abort"` as §2 states.
+
+| Phase | Theme | Depends on | Status |
+|---|---|---|---|
+| 0 | Scope/contract reconciliation, test harness, capability probes | — | ☐ Planned (first) |
+| 1 | Video engine: HEVC/AV1, rate control, custom resolution, 24–144 fps | 0 | ☐ Planned |
+| 2 | Audio engine: filters, real echo-cancel, per-app capture, sync offset, track matrix | 0 | ☐ Planned (echo-cancel dep needs approval) |
+| 3 | Capture ergonomics: screenshot, countdown/limits/scheduler, drag-region, hotkeys, cursor visibility | 0 | ☐ Planned |
+| 4 | Post-record tools: trim/cut, GIF/WebP clip, audio extract, library upgrades | 3.1 | ☐ Planned |
+| 5 | Webcam & overlays: full-fps PiP, PiP controls, chroma key, image/text/timestamp/stats overlays | 0 | ☐ Planned (text-render dep needs approval) |
+| 6 | Streaming: record+stream together, service presets, key vault, multi-destination, SRT, adaptive bitrate | 1, 0 | ☐ Planned (keyring dep needs approval) |
+| 7 | Cursor intelligence: cursor track, click effects, auto-zoom | 3.5 | ☐ Planned (input-device access needs approval) |
+| 8 | Scenes & multi-source compositor, transitions, multi-monitor, virtual camera | 5, 6.1 | ☐ Planned (DESIGN workspace approval first) |
+| 9 | Automation & polish: profiles, activity triggers, CLI, notifications, disk guards | 3, 6 | ☐ Planned |
+| 10 | Hardening & GA: compositor matrix, NVENC/AMD qualification, a11y, i18n, security re-audit, packaging | all | ☐ Planned |
+
+Recommended order if time is short (per plan): 0 → 1.2/1.3 → 3.1 → 4.1 → 5.0/5.1 → 6.1/6.2 → 2.1 → 7 → 8. Work one task at a time under AGENTS §5/§5b (plan → OK → smallest change → verify → pause). Added 2026-12-14 as planning only — no Phase 0 contract edits made yet.
+
+---
+
 ## Dependency & Release Cadence Map
 
 ```
