@@ -39,7 +39,7 @@ Runs KDE Plasma or GNOME Wayland, records occasional demos, bug reports, confere
 
 ### Tertiary: "The Streamer"
 
-Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, but streams run fully on hardware encoders with many scenes/overlays. Not the MVP's job to convert them — they arrive in V2/Later when multi-scene composition lands.
+Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, but streams run fully on hardware encoders with many scenes/overlays. Not the MVP's job to convert them — they arrive with the Advanced scope (Phase 17, `ADVANCED-PLAN.md`) when multi-scene composition lands.
 
 ---
 
@@ -58,9 +58,9 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 
 ### Non-Goals (MVP)
 
-- **N1.** No OBS-style scene/source compositor. (V2+)
-- **N3.** No Windows/macOS support. Linux only, Wayland-first (with X11 portal support).
-- **N4.** No built-in video editor beyond a trim-crop at export.
+- **N1 (amended 2026-12-13).** OBS-style scene/source compositor is **in scope** as Advanced Phase 8 (`ADVANCED-PLAN.md`), scheduled last because it changes the architecture. Until Phase 8 lands, no compositor ships — the MVP remains single-source.
+- **N3.** No Windows/macOS support. Linux only, Wayland-first (with X11 portal support). _(unchanged)_
+- **N4 (amended 2026-12-13).** No full video editor. In scope only as post-record export tools (Advanced Phase 4: trim/cut, clip export, audio extract) plus the Phase 7.4 stretch non-destructive post-render editor — each behind its own task gate in `ADVANCED-PLAN.md`.
 - **N5.** No plugin/extension ecosystem, no scripting (Lua/JS).
 - **N6.** No cloud accounts or telemetry services. The local companion socket stays loopback-only. The explicit broadcast action may connect to the destination the user configures.
 - **N7.** No claiming frame-for-frame color-grading parity with pro tools — colorists stay on OBS/ffmpeg.
@@ -95,30 +95,75 @@ Builds on both above, currently on OBS or terminal-based GPU Screen Recorder, bu
 | M14 | Library/recent recordings panel | Thumbnail grid of past recordings with basic file metadata, open-in-file-manager                                                  |
 | M15 | Live broadcasting               | Publish to a custom RTMP/RTMPS receiver, show connection status, retry and stop.                                                  |
 
-### V2 — Should-Have (right after shippable)
+### Advanced (A-series) — in scope via `ADVANCED-PLAN.md` Phase 17 (2026-12-13 scope override)
 
-| #   | Feature                               | Notes                                                                                                 |
-| --- | ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| V2  | Scene compositor                      | OBS-style but modern: scenes list, source stacking, dnd-kit canvas on Linear matte panels, transforms |
-| V3  | Replay buffer                         | Rolling last-N-seconds buffer with a single-key save                                                  |
-| V4  | Screenshot mode                       | Full/window/region screenshot pipeline reusing capture stack                                          |
-| V5  | Better audio metering                 | Waveform visualizer with reactive UI animation                                                        |
-| V6  | Auto-update of engine/backend choices | New portal‑protocol detection, encoder benchmarks                                                     |
-| V7  | Multi-monitor mixed-source capture    | Compose two monitors into one output — first stepping stone toward full compositor                    |
-| V8  | Trim/crop on export                   | Simple in-app trim of saved recordings                                                                |
+Former V2–V8/L2–L5 items moved here under the owner-approved override (see §4 N1/N4 amendments). IDs are `A<phase>.<task>` per `ADVANCED-PLAN.md`; already-shipped origins are marked. Work proceeds one task at a time under AGENTS §5/§5b — this table schedules scope, it does not claim implementation.
 
-### Later — Nice-to-Have
+| ID | Feature | Origin / notes |
+|---|---|---|
+| A0.1 | Record the scope decision in contract files | This section; PLAN Phase 17 |
+| A0.2 | Capability probes (`system_capabilities` extensions) | UI disable-with-reason source |
+| A0.3 | Deterministic synthetic source + `scripts/verify/` helpers | Test harness |
+| A0.4 | Perf baseline + regression gate (soak script) | PRD §8 budgets |
+| A1.1 | Codec selector (H.264/HEVC/AV1, typed unavailable) | §2.5 codec field exists; selector UI/gating new |
+| A1.2 | Rate control + advanced encoder options (CBR/VBR/CQP, keyframes, B-frames) | |
+| A1.3 | Output resolution + 24–144 fps | |
+| A2.1 | Per-source filter chain (gate/compressor/limiter/EQ) | Pure Rust, no deps |
+| A2.2 | Real echo cancellation (toggle exists today but is a no-op) | PipeWire module preferred; crate needs approval |
+| A2.3 | Per-application audio capture | |
+| A2.4 | Track matrix (→6), sync offset, audio-only mode | |
+| A3.1 | Screenshots (full/window/region → library) | ex-V4 |
+| A3.2 | Countdown, limits, scheduled recording (restore-token store) | Security-reviewed in A10.2 |
+| A3.3 | Drag-to-select region on preview | M3 visual selection |
+| A3.4 | Generalized hotkey bindings + tray actions | |
+| A3.5 | Cursor visibility option (embedded/hidden) | Metadata cursor = A7 |
+| A4.1 | Trim/cut export (lossless + re-encode, original untouched) | ex-V8 |
+| A4.2 | Clip to GIF/WebP/short MP4 | |
+| A4.3 | Audio extract (per-track) | |
+| A4.4 | Library upgrades (title/favorite/tags/search/bulk/storage) | Migration 0005 candidate |
+| A5.0 | Full-rate camera path for recording (today's PiP is ~8 fps via preview mailbox) | Prerequisite for A5.1 value |
+| A5.1 | Full PiP controls (position/size/shape/border/mirror/opacity/zoom) | |
+| A5.2 | Chroma key (green screen) on webcam | ex-L2 |
+| A5.3 | Background blur/replacement (optional module) | |
+| A5.4 | Overlay layers (image/text/timestamp/watermark/stats) | Text-render dep needs approval |
+| A6.1 | Record + stream simultaneously | Lifts today's mutual exclusion by design |
+| A6.2 | Service presets (Twitch/YouTube/Kick/Facebook/Custom) | Presets stay disabled until receiver verification (M15) |
+| A6.3 | Stream-key vault (opt-in) | Keyring dep needs approval; session-only remains default |
+| A6.4 | Multiple destinations (≤ 3) | |
+| A6.5 | SRT output | ex-L5 (NDI stays out — see Later) |
+| A6.6 | Adaptive bitrate for streaming | |
+| A6.7 | Stream markers → chapters/library | |
+| A7.1 | Cursor track recorder (metadata mode) | Input-access approval needed |
+| A7.2 | Real-time cursor effects burned in (highlight rings) | ex-L3 |
+| A7.3 | Auto-zoom / follow | ex-L3 — the signature Screen Studio feature |
+| A7.4 | Non-destructive post-render editor (stretch) | ex-L4; N4-amended scope only |
+| A8.1 | Scene data model + persistence | ex-V2 |
+| A8.2 | SourceRegistry (multiple simultaneous captures) | |
+| A8.3 | CPU compositor as a `LiveSource` | GPU (`wgpu`) only if CPU misses budget — approval |
+| A8.4 | Scene editor UI | New workspace — DESIGN approval first (R4) |
+| A8.5 | Scene switching + transitions | |
+| A8.6 | Multi-monitor composite | ex-V7 |
+| A8.7 | Image/text/colour/camera sources | |
+| A8.8 | Virtual camera (v4l2loopback) | ex-L5 |
+| A9.1 | Settings profiles | |
+| A9.2 | Auto-record on activity / idle-pause | |
+| A9.3 | `ssp-ctl` CLI | |
+| A9.4 | Notifications + disk guards | Notification approach approval |
+| A10.1 | Compositor/backend verification matrix | Live sessions required |
+| A10.2 | Security re-audit of new surfaces (vault, scheduler tokens, input access) | |
+| A10.3 | Accessibility pass + i18n | |
+| A10.4 | Full-feature soak + packaging | PRD §8 budgets |
 
-| #   | Feature                                                                                                        |
-| --- | -------------------------------------------------------------------------------------------------------------- |
-| L1  | Tauri webview "advanced panel" alternative styling/first-class hotkeys                                         |
-| L2  | Chroma-key (green screen) for webcam layer                                                                     |
-| L3  | Source-driven effects: spotlight/zoom-follow cursor, click/highlight effects — the true "Screen Studio" polish |
-| L4  | Automatic highlight reel / instant edit-on-stop (fast, local)                                                  |
-| L5  | NDI/SRT outputs, virtual camera (v4l2loopback)                                                                 |
-| L6  | Plugin model (community overlays/effects)                                                                      |
-| L7  | Optional collaborative cloud/sharing endpoints (self-hosted-first)                                             |
-| L8  | AI transcript/subtitle track burned-in on export                                                               |
+Already shipped from the old V/L lists (kept here so the mapping stays honest): **V3** replay buffer (Phase 13.2, HUD save live-proven), **V5** audio metering basics (LED meters + LUFS/true-peak stats; waveform still open), **V6** encoder benchmarks (12.3 empirical runner landed).
+
+### Later — still out of Advanced scope
+
+| #   | Feature |
+| --- | --- |
+| L1  | Tauri webview "advanced panel" alternative styling (first-class hotkeys landed via A3.4 instead) |
+| L6  | Community plugin ecosystem beyond the approved `ssp-module` host (14.1) |
+| L7  | Collaborative cloud/sharing endpoints — contradicts N6; stays out |
+| L8  | AI transcript/subtitle track burned-in on export |
 
 ---
 

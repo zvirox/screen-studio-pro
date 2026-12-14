@@ -152,6 +152,10 @@ Capture and Stream share the 16:9 letterboxed stage, with independent audio chan
 
 Library displays up to 25 recordings per page in five desktop columns with smaller responsive grids. Settings groups preferences into expandable categories. System Health labels host measurements and encoder diagnostics separately. Starship Control shows observed companion task outcomes. Production streaming destinations require verified receiver playback. Preserve the existing drawers, confirmation dialogs and recording HUD.
 
+### 4.4 Advanced surfaces (Phase 17 — planned, not yet designed)
+
+`ADVANCED-PLAN.md` will add panes/screens over Phases 1–9: **Video** (codec/rate/resolution — A1), **Overlays** (§5.4 layers), **Streaming** presets/vault/multi-destination (A6), **Cursor** effects (A7), **Screenshots** (A3.1), **Schedule** (A3.2), **Export** (trim/clips/audio — A4), and **Scenes** workspace (A8). This note schedules nothing visually: **each new pane or screen is an additive DESIGN revision requiring the user's approval before coding** (one-screen mock first; ADVANCED-PLAN recipe R4). Token law, spacing, radii, and the `check:linear` gate above apply unchanged to every Advanced surface — no exceptions are granted by this note.
+
 ## 5. Accessibility, Motion & Verification Law
 
 - **Motion:** `150ms ease-out` (`cubic-bezier(0, 0, 0.2, 1)`) everywhere; reduced to `0.01ms` via `@media (prefers-reduced-motion: reduce)` and `<MotionConfig reducedMotion="user">`.
