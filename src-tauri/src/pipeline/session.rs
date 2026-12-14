@@ -247,6 +247,14 @@ fn run_audio_worker(
     let mut loudness_tick: u32 = 0;
     let mut anchor: Option<i64> = None;
     let mut next_dry_pad: Option<Instant> = None;
+    // Mix pacing deadline + burst flag (see the pacing block at the
+    // pop site).
+    let mut pass_deadline = Instant::now()
+        + Duration::from_secs_f64(
+            (MIX_WINDOW_SAMPLES / crate::capture::audio::CHANNELS) as f64
+                / crate::capture::audio::SAMPLE_RATE as f64,
+        );
+    let mut burst = false;
     // Last pass that popped real samples (dry-pad gate, 2026-12-11):
     // initialized at worker start so take-start producer spin-up
     // (~100 ms) never reads as a dead device.
@@ -306,6 +314,31 @@ fn run_audio_worker(
             std::thread::sleep(IDLE_POLL);
             continue;
         }
+        // Mix pacing (2026-12-14): one output slice per window tick,
+        // popping every ring once per tick. Without pacing the
+        // loop emits a slice whenever EITHER ring has data, laying the
+        // two timelines end-to-end (~2x audio packets measured live:
+        // 1123 for a 12 s dual-source take). With pacing, a momentarily
+        // empty ring contributes silence for that slice and its late
+        // quantum joins the next slice — duration and content preserved.
+        // Tick = window SAMPLES (480 stereo frames = 10 ms at 48 kHz).
+        // Burst exception: a ring still holding >= 8 windows after
+        // popping means real backlog — the next pass runs immediately
+        // (catch-up drain at full speed); pacing resumes once every
+        // ring is caught up below that mark.
+        {
+            let tick = Duration::from_secs_f64(
+                (MIX_WINDOW_SAMPLES / crate::capture::audio::CHANNELS) as f64
+                    / crate::capture::audio::SAMPLE_RATE as f64,
+            );
+            if !burst {
+                let now = Instant::now();
+                if now < pass_deadline {
+                    std::thread::sleep(pass_deadline - now);
+                }
+            }
+            pass_deadline = Instant::now() + tick;
+        }
         // Pop + fold each track independently; a track that produced nothing
         // this pass is skipped (its accum holds).
         let mut produced = false;
@@ -352,6 +385,14 @@ fn run_audio_worker(
             }
             accum[ti].extend_from_slice(&pass.samples);
         }
+        // Burst only on real backlog (a ring still holding >= 8 windows
+        // after popping): steady-state quanta (2048 samples every
+        // 21.3 ms) oscillate far below that, so pacing governs live
+        // takes exactly; a preload/suspend backlog drains at full speed.
+        burst = tracks
+            .iter()
+            .flatten()
+            .any(|source| source.ring.len() >= 8 * MIX_WINDOW_SAMPLES);
         if anchor.is_none() {
             let content_wall = wall_us();
             let deadline = Instant::now() + AUDIO_ANCHOR_WAIT;

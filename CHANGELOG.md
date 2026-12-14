@@ -4,6 +4,15 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+### Added
+
+- **Advanced A0.2 capability probes (API 1.18.0):** `system_capabilities` gains additive `codecs` (per-backend h264/hevc/av1 library presence), `protocols` (rtmp/rtmps/srt), `virtualCamera`, `echoCancelModule`, `inputAccess`, `secretService` probes. Also aligns all three contract pins at 1.18.0 (1.17.0 had bumped API.md only).
+- **Advanced A0.3 synthetic source + verify helpers:** deterministic `SyntheticSource` (feature-gated `synthetic-source`, `SSP_SYNTHETIC_SOURCE=1` headless gate; BGRA gradient + burned-in counter + red marker at (16,16), wall-domain pts) with golden-frame compare for Rust tests; `scripts/verify/` assert-codec/duration/frame-pixel/keyframes one-liners. Live-verified headless (no portal dialog).
+
+### Fixed
+
+- **Dual-source audio inflation (mix pacing):** the audio worker emitted a mix slice whenever *either* ring had data, laying mic and desktop timelines end-to-end (~2× AAC packets on dual-source takes). Mix passes are now paced to the 10 ms window tick (empty ring contributes silence that slice; late quantum joins the next), with burst catch-up only on real backlog (≥8 windows buffered). Dual-source 12 s take: 559 packets, audio 11.904 s vs video 11.933 s (was 1123 / ~24 s class).
+
 ## [0.1.0-beta.12] - 2026-12-13
 
 ### Added

@@ -671,6 +671,25 @@ pub async fn select_source(
 
     let capture_state = app.state::<CaptureHandle>();
     capture_state.begin()?;
+    // A0.3 headless gate: SSP_SYNTHETIC_SOURCE=1 (synthetic-source builds
+    // only) substitutes the deterministic source for the portal picker —
+    // ARCHITECTURE §5.3. The slot/begin/commit law is identical.
+    #[cfg(feature = "synthetic-source")]
+    if crate::capture::synthetic::env_enabled() {
+        let session = crate::capture::synthetic::SyntheticSource::start(source_id);
+        let mut selected = session.selected_reply();
+        if parsed == crate::capture::SourceKind::Region {
+            selected.kind = "region";
+            selected.label = format!(
+                "Region ({}×{})",
+                selected.capabilities.width, selected.capabilities.height
+            );
+        }
+        let reply = serde_json::to_value(&selected).expect("§2.1 reply is plain JSON");
+        capture_state.commit(Box::new(session));
+        crate::app_state::dispatch(&app, crate::app_state::Action::Refresh);
+        return Ok(reply);
+    }
     let portal_kind = if parsed == crate::capture::SourceKind::Region {
         crate::capture::SourceKind::Monitor
     } else {

@@ -324,6 +324,7 @@ Phase 8 adds `starship_bridge.rs` as a _client_ of this same `AppState`: at boot
 | `SSP_FORCE_ENCODER`        | force `nvenc`/`vaapi`/`x264` (dev/debug); unavailable forced backend = typed error, no fallback | auto-detect    |
 | `SSP_DISABLE_PORTAL_CACHE` | Skip portal consent caching                                                                     | unset          |
 | `SSP_MUX_BIN`              | Override the `ssp-mux` helper path (dev/test/packaging)                                         | sibling binary |
+| `SSP_SYNTHETIC_SOURCE`     | Dev/test only (requires `synthetic-source` build feature): `source_select` returns the deterministic synthetic source instead of opening the portal picker — headless live gates. Any value except `0`/empty enables | unset (portal) |
 | `TAURI_ENV_*`              | Tauri building standard vars (dev)                                                              | n/a            |
 
 Runtime env is never a release setting — user-facing configuration lives in the TOML config and Settings UI only.

@@ -112,3 +112,6 @@ camera = ["dep:v4l2r"]
 # Enables the Tauri custom protocol (`tauri://localhost`) and static asset
 # embedding for release builds. Required when building via raw cargo (e.g. Flatpak).
 custom-protocol = ["tauri/custom-protocol"]
+# A0.3: deterministic synthetic capture source (tests + headless live
+# gates via SSP_SYNTHETIC_SOURCE=1). Never in default/release builds.
+synthetic-source = []

@@ -10,6 +10,8 @@ pub mod module;
 pub mod pipewire;
 pub mod portal;
 pub mod preview;
+#[cfg(any(test, feature = "synthetic-source"))]
+pub mod synthetic;
 
 #[cfg(feature = "encode")]
 pub use camera_v4l2::{CameraHandle, list_devices};
