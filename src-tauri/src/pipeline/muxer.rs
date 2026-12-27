@@ -23,6 +23,105 @@ run — ffprobe still reads the take; only cues/seekhead from the (missing)
 trailer are gone. Every packet goes straight through `av_write_frame`
 (pass-through, no interleave queue) — nothing accumulates in the muxer. */
 
+/// Bounded pipe write for the mux child (audit finding 1): `write_frame`
+/// on a blocking stdin waits forever behind a stalled child (slow/full/
+/// failing disk), freezing the video/audio worker thread mid-take. The
+/// stdin fd is O_NONBLOCK (set at spawn); each frame write polls for
+/// writability against a 5 s deadline and retries on `WouldBlock`/
+/// `Interrupted`, so a stall surfaces as the typed `disk.write_failed`
+/// above instead of a silent freeze. Note `write_frame` may have written
+/// a partial frame before failing — safe: the take is already failed.
+fn write_frame_bounded(
+    stdin: &mut ChildStdin,
+    msg: &ssp_mux::wire::WireMsg,
+) -> std::io::Result<()> {
+    write_frame_bounded_wr(
+        stdin,
+        msg,
+        std::time::Instant::now() + std::time::Duration::from_secs(5),
+    )
+}
+
+/// Generic core (`ChildStdin` in production, `File` in tests): the writer
+/// must be O_NONBLOCK; `WouldBlock` waits on `poll(POLLOUT)` until the
+/// deadline, then fails `TimedOut`.
+fn write_frame_bounded_wr<W: Write + std::os::fd::AsFd>(
+    stdin: &mut W,
+    msg: &ssp_mux::wire::WireMsg,
+    deadline: std::time::Instant,
+) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    use std::os::fd::{AsRawFd, BorrowedFd};
+    use std::os::unix::io::AsFd;
+    // Serialize once (the wire length prefix is inside write_frame's
+    // contract — reproduce it here under retry: write_frame writes
+    // prefix+body with two write_all calls; a retry after partial
+    // progress would corrupt framing, so this helper owns the loop
+    // over the concatenated bytes by writing through a cursor.)
+    let json = serde_json::to_vec(msg).map_err(std::io::Error::other)?;
+    let len = u32::try_from(json.len())
+        .ok()
+        .filter(|len| *len > 0 && *len <= ssp_mux::wire::MAX_FRAME_LEN)
+        .ok_or_else(|| std::io::Error::other("ssp-mux frame exceeds MAX_FRAME_LEN"))?;
+    let mut buf = Vec::with_capacity(4 + json.len());
+    buf.extend_from_slice(&len.to_le_bytes());
+    buf.extend_from_slice(&json);
+    let mut written = 0usize;
+    while written < buf.len() {
+        match stdin.write(&buf[written..]) {
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "ssp-mux pipe closed",
+                ));
+            }
+            Ok(n) => written += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                let remaining = deadline
+                    .checked_duration_since(std::time::Instant::now())
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "ssp-mux pipe write timed out (child stalled)",
+                        )
+                    })?;
+                #[cfg(target_os = "linux")]
+                {
+                    let fd: BorrowedFd<'_> = stdin.as_fd();
+                    let mut pfd = libc::pollfd {
+                        fd: fd.as_raw_fd(),
+                        events: libc::POLLOUT,
+                        revents: 0,
+                    };
+                    let timeout_ms = remaining.as_millis().min(i32::MAX as u128) as i32;
+                    // SAFETY: pfd borrows a live fd for the call duration.
+                    let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+                    if rc < 0 {
+                        let e = std::io::Error::last_os_error();
+                        if e.kind() == std::io::ErrorKind::Interrupted {
+                            continue;
+                        }
+                        return Err(e);
+                    }
+                    if rc == 0 {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "ssp-mux pipe write timed out (child stalled)",
+                        ));
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5).min(remaining));
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
 /// What the muxer needs to open a video stream: codec id, output dims
 /// (already even, the encode/ law), the pixel format the encoder will
 /// CONSUME (sw path: yuv420p), frame rate, and per-backend raw opts.
@@ -718,6 +817,24 @@ impl SubprocessMuxer {
             )
         })?;
         let stdin = child.stdin.take().expect("piped stdin");
+        // O_NONBLOCK: all post-spawn writes go through write_frame_bounded
+        // (poll + 5 s deadline). Without it a stalled child freezes the
+        // calling worker thread inside the kernel (audit finding 1).
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::io::AsFd;
+            let flags = unsafe { libc::fcntl(stdin.as_fd().as_raw_fd(), libc::F_GETFL) };
+            if flags >= 0 {
+                unsafe {
+                    let _ = libc::fcntl(
+                        stdin.as_fd().as_raw_fd(),
+                        libc::F_SETFL,
+                        flags | libc::O_NONBLOCK,
+                    );
+                }
+            }
+        }
         let _ = path; // path is used by the caller for the Init
         Ok((child, stdin))
     }
@@ -735,7 +852,9 @@ impl SubprocessMuxer {
             path: path.to_string_lossy().into_owned(),
             streams: specs,
         };
-        let sent = ssp_mux::wire::write_frame(&mut stdin, &ssp_mux::wire::WireMsg::Init(init))
+        // Bounded write: stdin is O_NONBLOCK (spawn_child), so the plain
+        // write_frame would fail fast with WouldBlock on a full pipe.
+        let sent = write_frame_bounded(&mut stdin, &ssp_mux::wire::WireMsg::Init(init))
             .and_then(|_| stdin.flush());
         if let Err(err) = sent {
             let _ = child.kill();
@@ -818,7 +937,7 @@ impl SubprocessMuxer {
                 key: packet.key,
                 data: ssp_mux::wire::b64(&packet.data),
             });
-            if let Err(err) = ssp_mux::wire::write_frame(stdin, &msg) {
+            if let Err(err) = write_frame_bounded(stdin, &msg) {
                 tracing::error!(error = %err, path = %self.path.display(), "ssp-mux packet write failed");
                 return Err(CoreError::disk(
                     "disk.write_failed",
@@ -842,7 +961,7 @@ impl SubprocessMuxer {
             offset_ms,
             label: label.to_owned(),
         });
-        ssp_mux::wire::write_frame(stdin, &msg).map_err(|err| {
+        write_frame_bounded(stdin, &msg).map_err(|err| {
             tracing::error!(error = %err, "ssp-mux chapter frame failed");
             CoreError::disk(
                 "disk.write_failed",
@@ -863,7 +982,7 @@ impl SubprocessMuxer {
         let msg = ssp_mux::wire::WireMsg::Split(ssp_mux::wire::Split {
             next_path: next_path.to_string_lossy().into_owned(),
         });
-        ssp_mux::wire::write_frame(stdin, &msg).map_err(|err| {
+        write_frame_bounded(stdin, &msg).map_err(|err| {
             tracing::error!(error = %err, path = %next_path.display(), "ssp-mux split frame failed");
             CoreError::disk(
                 "disk.write_failed",
@@ -881,7 +1000,7 @@ impl SubprocessMuxer {
         let Some(stdin) = self.stdin.as_mut() else {
             return Ok(());
         };
-        ssp_mux::wire::write_frame(stdin, &ssp_mux::wire::WireMsg::Flush)
+        write_frame_bounded(stdin, &ssp_mux::wire::WireMsg::Flush)
             .map_err(|err| {
                 tracing::error!(error = %err, "ssp-mux flush frame failed");
                 CoreError::disk(
@@ -1715,5 +1834,48 @@ mod tests {
         // A later stream prime arriving negative (late audio start) clamps
         // to 0 instead of poisoning the muxer.
         assert_eq!(n.stamp(&pkt(1, 0, Some(-21_333))), (0, Some(0)));
+    }
+
+    /// Audit finding 1 regression: a stalled child (full pipe, no reader)
+    /// must fail the bounded write at the deadline instead of blocking
+    /// the calling worker thread forever.
+    #[test]
+    fn bounded_write_times_out_on_stalled_pipe() {
+        use std::io::Write as _;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::io::AsFd;
+        let (rd, wr) = std::io::pipe().expect("pipe");
+        // Fill the pipe so the writer blocks.
+        let filler = vec![0u8; 8 * 1024 * 1024];
+        {
+            let mut w = wr.try_clone().expect("clone writer");
+            // SAFETY: this test process is single-purpose here; O_NONBLOCK
+            // is cleared below on the writer we hand to the bounded write.
+            let _ = w.write_all(&filler[..64 * 1024]);
+        }
+        let mut stdin = wr;
+        // Match production: O_NONBLOCK set on the write end.
+        let flags = unsafe { libc::fcntl(stdin.as_fd().as_raw_fd(), libc::F_GETFL) };
+        assert!(flags >= 0);
+        unsafe {
+            libc::fcntl(
+                stdin.as_fd().as_raw_fd(),
+                libc::F_SETFL,
+                flags | libc::O_NONBLOCK,
+            );
+        }
+        let msg = ssp_mux::wire::WireMsg::Flush;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        let started = std::time::Instant::now();
+        let err = write_frame_bounded_wr(&mut stdin, &msg, deadline)
+            .expect_err("stalled pipe must time out, not hang");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err:?}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "bounded write must return near its deadline, took {:?}",
+            started.elapsed()
+        );
+        drop(stdin);
+        drop(rd);
     }
 }

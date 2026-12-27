@@ -44,8 +44,6 @@ async-trait = "0.1.92"
 ashpd = { version = "0.13.13", features = ["screencast", "global_shortcuts"] }
 pipewire = "0.10.1"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
-thiserror = "2.0.21"
-anyhow = "1.0.104"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 tracing-appender = "0.2.5"
@@ -63,7 +61,6 @@ libc = "0.2"
 tauri-plugin-dialog = "2.8.4"
 image = "0.25.10"
 starship-plugin = { git = "https://github.com/zvirox/starship-control", rev = "559b4899f75d944e9db9b3b544f14e9dbb302d8d" }
-v4l2r = { version = "0.0.8", optional = true }
 ffmpeg-next = { version = "9.0.0", optional = true, features = ["non-exhaustive-enums"] }
 ffmpeg-sys-next = { version = "9.0.1", optional = true }
 # Phase 10.1 zero-copy DMA-BUF ingestion. khronos-egl dlopens libEGL at
@@ -95,7 +92,6 @@ opt-level = 3
 strip = true
 
 [dev-dependencies]
-proptest = "1.12.0"
 tempfile = "3.27.0"
 # Tauri's mock runtime lets IPC contract tests invoke registered commands
 # without opening the desktop application's real windows.
@@ -108,7 +104,8 @@ tauri = { version = "2", features = ["test"] }
 # and ci.yml; see SETUP.md §3.1 for the build requirement.
 default = ["encode"]
 encode = ["dep:ffmpeg-next", "dep:ffmpeg-sys-next", "dep:khronos-egl", "dep:drm-fourcc", "dep:memmap2", "dep:nnnoiseless", "dep:libloading", "dep:sha2"]
-camera = ["dep:v4l2r"]
+# (the `camera` feature + v4l2r dep were removed 2026-12-27: zero code
+# references — camera enumeration uses ffmpeg-next/libavdevice + sysfs.)
 # Enables the Tauri custom protocol (`tauri://localhost`) and static asset
 # embedding for release builds. Required when building via raw cargo (e.g. Flatpak).
 custom-protocol = ["tauri/custom-protocol"]

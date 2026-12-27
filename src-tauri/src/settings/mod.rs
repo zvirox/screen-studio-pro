@@ -466,8 +466,13 @@ impl SettingsStore {
         let raw = toml::to_string_pretty(&self.cache).map_err(|_| {
             CoreError::disk("disk.write_failed", true, "Settings could not be written.")
         })?;
-        std::fs::write(&self.path, raw).map_err(disk_unwritable)?;
-        set_owner_only(&self.path);
+        // Atomic replace (audit finding 5): write a temp sibling then
+        // rename over — a crash mid-write can no longer truncate the
+        // live settings.toml into a silent defaults fallback.
+        let tmp = self.path.with_extension("toml.tmp");
+        std::fs::write(&tmp, raw).map_err(disk_unwritable)?;
+        set_owner_only(&tmp);
+        std::fs::rename(&tmp, &self.path).map_err(disk_unwritable)?;
         Ok(())
     }
 }

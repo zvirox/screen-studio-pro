@@ -205,6 +205,12 @@ impl RetryPolicy {
             self.failures = 0;
         }
     }
+    /// Audit finding 2: after this many consecutive failures without a
+    /// sustained-live reset, the publish loop stops retrying (the
+    /// broadcast reports `failed` instead of looping forever).
+    fn exhausted(&self) -> bool {
+        self.failures >= 10
+    }
 }
 
 /// Sleep in short steps so `stream_stop` lands promptly (audit B7).
@@ -316,9 +322,14 @@ pub(crate) async fn start(
                         let reason = classify_publish_error(&err);
                         tracing::warn!(code = %err.code(), reason, "broadcast publish failed");
                         last_reason = Some(reason);
-                        if reason == "stream.auth" {
-                            // Bad credentials will not fix themselves:
-                            // terminal, no retry loop.
+                        // Structured terminal decision (audit findings
+                        // 2+3): the error's own retryable flag governs —
+                        // classification above only LABELS the reason.
+                        // Non-retryable errors (bad key, invalid
+                        // endpoint, unsupported profile) will not fix
+                        // themselves; retrying them forever looks alive
+                        // in the UI while burning the connection.
+                        if !err.retryable() || policy.exhausted() {
                             state.update(|s| s.reason = Some(reason));
                             break 'publish;
                         }
@@ -334,8 +345,9 @@ pub(crate) async fn start(
             }
 
             let Some(recording_id) = started else {
-                // Publish failed (non-auth): backoff, then retry (B1).
-                if stopping() || source_changed() {
+                // Publish failed (retryable): backoff, then retry (B1),
+                // unless the consecutive-failure budget is spent.
+                if stopping() || source_changed() || policy.exhausted() {
                     break;
                 }
                 state.update(|s| {
@@ -368,7 +380,7 @@ pub(crate) async fn start(
             }
             let _ = handle.stop(&recording_id);
             policy.note_sustained_live(live_since.elapsed());
-            if stopping() || source_changed() {
+            if stopping() || source_changed() || policy.exhausted() {
                 break;
             }
             state.update(|s| {
@@ -451,5 +463,16 @@ mod tests {
         // …sustained live does.
         policy.note_sustained_live(Duration::from_secs(61));
         assert_eq!(policy.backoff().as_secs(), 1);
+        // Audit finding 2: ten consecutive failures exhaust the budget;
+        // a sustained-live reset restores it.
+        let mut policy = RetryPolicy::default();
+        for _ in 0..9 {
+            policy.note_failure();
+        }
+        assert!(!policy.exhausted());
+        policy.note_failure();
+        assert!(policy.exhausted());
+        policy.note_sustained_live(Duration::from_secs(61));
+        assert!(!policy.exhausted());
     }
 }

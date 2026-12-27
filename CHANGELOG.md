@@ -4,6 +4,10 @@ All notable changes to ScreenStudio Pro are documented here. Format follows Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- **Audit fixes (2026-12-27, ponytail-audit findings 1–5):** (1) mux-child pipe writes are now deadline-bounded (O_NONBLOCK + `poll`, 5 s) — a stalled child/disk fails the take with typed `disk.write_failed` instead of freezing the encode worker in the kernel; regression test with a stalled pipe. (2+3) broadcast publish loops stop on structured non-retryable errors and after 10 consecutive failures (text classification now only labels the reason). (4) Removed five unused dependencies (`thiserror`, `anyhow`, `v4l2r` + `camera` feature, `proptest` dev-dep, `@dnd-kit/modifiers`, `@ui-sdk/core`, `@ui-sdk/react`, `motion`). (5) Settings persist is atomic (temp file + rename) — a crash mid-write can no longer truncate `settings.toml` into a silent defaults fallback.
+
 ### Added
 
 - **Advanced A0.2 capability probes (API 1.18.0):** `system_capabilities` gains additive `codecs` (per-backend h264/hevc/av1 library presence), `protocols` (rtmp/rtmps/srt), `virtualCamera`, `echoCancelModule`, `inputAccess`, `secretService` probes. Also aligns all three contract pins at 1.18.0 (1.17.0 had bumped API.md only).
